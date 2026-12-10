@@ -68,7 +68,7 @@ export const DsiGitHubModal: React.FC<DsiGitHubModalProps> = ({ onClose }) => {
               {GIT_COMMANDS}
             </pre>
             <p className="text-slate-400">
-              El repositorio ya incluye <code className="text-slate-200">DSI_PORTING_GUIDE.md</code> con la tabla de mapeo a VRAM/OAM/dswifi y <code className="text-slate-200">.github/workflows/dsi-port.yml</code> con el contenedor `devkitpro/devkitarm` preparado para compilar la ROM `.nds`.
+              El repositorio ya incluye el código C nativo en <code className="text-slate-200">dsi-homebrew/</code> y el workflow <code className="text-slate-200">.github/workflows/dsi-port.yml</code> activo con <code className="text-slate-200">devkitpro/devkitarm</code>, que compila y publica el archivo <code className="text-emerald-300">empires-ds.nds</code> en la pestaña <strong>Actions → Artifacts</strong> de GitHub.
             </p>
           </div>
         </div>

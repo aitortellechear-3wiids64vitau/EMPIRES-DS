@@ -1,0 +1,90 @@
+#---------------------------------------------------------------------------------
+.SUFFIXES:
+#---------------------------------------------------------------------------------
+
+ifeq ($(strip $(DEVKITARM)),)
+$(error "Please set DEVKITARM in your environment. export DEVKITARM=<path to>devkitARM")
+endif
+
+GAME_TITLE		:= Empires DS
+GAME_SUBTITLE1	:= Isometric RTS 256x192
+GAME_SUBTITLE2	:= DSi / DS Edition
+
+include $(DEVKITARM)/ds_rules
+
+#---------------------------------------------------------------------------------
+# Target configuration
+#---------------------------------------------------------------------------------
+TARGET		:=	empires-ds
+BUILD		:=	build
+SOURCES		:=	source
+INCLUDES	:=	include
+DATA		:=
+
+#---------------------------------------------------------------------------------
+# Options for code generation
+#---------------------------------------------------------------------------------
+ARCH		:=	-march=armv5te -mtune=arm946e-s
+
+CFLAGS		:=	-g -Wall -O2 \
+				-ffunction-sections -fdata-sections \
+				$(ARCH) $(INCLUDE) -DARM9
+
+CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
+ASFLAGS		:=	-g $(ARCH)
+LDFLAGS		:=	-specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+
+LIBS		:=	-lnds9
+
+LIBDIRS		:=	$(LIBNDS)
+ifneq ($(strip $(CALICO)),)
+LIBDIRS		+=	$(CALICO)
+endif
+
+#---------------------------------------------------------------------------------
+ifneq ($(BUILD),$(notdir $(CURDIR)))
+#---------------------------------------------------------------------------------
+
+export OUTPUT	:=	$(CURDIR)/$(TARGET)
+export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
+export DEPSDIR	:=	$(CURDIR)/$(BUILD)
+
+CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
+SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
+
+export OFILES	:=	$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
+
+export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+					$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
+					-I$(CURDIR)/$(BUILD)
+
+export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+
+.PHONY: all clean
+
+all: $(BUILD)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+
+$(BUILD):
+	@mkdir -p $@
+
+clean:
+	@echo clean ...
+	@rm -fr $(BUILD) $(TARGET).nds $(TARGET).elf
+
+#---------------------------------------------------------------------------------
+else
+#---------------------------------------------------------------------------------
+
+DEPENDS	:=	$(OFILES:.o=.d)
+
+$(OUTPUT).nds	:	$(OUTPUT).elf
+
+$(OUTPUT).elf	:	$(OFILES)
+
+-include $(DEPENDS)
+
+#---------------------------------------------------------------------------------
+endif
+#---------------------------------------------------------------------------------

@@ -1,10 +1,9 @@
-name: Empires DS — Web & DSi Build Check
+name: Empires DS — Web & Nintendo DSi ROM (.nds)
 
 on:
   push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   web-build:
@@ -18,15 +17,19 @@ jobs:
       - run: bun run lint
       - run: bun run build
 
-  # Descomenta cuando añadas la carpeta /dsi-homebrew con Makefile de devkitARM / BlocksDS:
-  # dsi-homebrew:
-  #   runs-on: ubuntu-latest
-  #   container: devkitpro/devkitarm:latest
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - name: Compilar ROM .nds para Nintendo DSi (TWL)
-  #       run: make -C dsi-homebrew
-  #     - uses: actions/upload-artifact@v4
-  #       with:
-  #         name: empires-dsi-rom
-  #         path: dsi-homebrew/*.nds
+  dsi-homebrew:
+    name: Compilar ROM .nds (devkitARM / libnds)
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar empires-ds.nds
+        run: |
+          make -C dsi-homebrew -j$(nproc)
+          ls -lh dsi-homebrew/empires-ds.nds
+      - name: Publicar ROM .nds como artefacto descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: empires-ds-rom
+          path: dsi-homebrew/empires-ds.nds
+          if-no-files-found: error

@@ -25,4 +25,4 @@ git branch -M main
 git remote add origin https://github.com/TU_USUARIO/empires-ds.git
 git push -u origin main
 ```
-El archivo `.github/workflows/dsi-port.yml` ya viene incluido para verificar el build automáticamente y dejar lista la compilación `.nds` con `devkitpro/devkitarm`.
+El archivo `.github/workflows/dsi-port.yml` compila automáticamente tanto la versión web como la ROM nativa `dsi-homebrew/empires-ds.nds` usando `devkitpro/devkitarm:latest` y la deja disponible para descargar en **GitHub → Actions → empires-ds-rom**.
