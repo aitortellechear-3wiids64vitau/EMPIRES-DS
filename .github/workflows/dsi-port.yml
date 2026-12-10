@@ -1,0 +1,32 @@
+name: Empires DS — Web & DSi Build Check
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  # Descomenta cuando añadas la carpeta /dsi-homebrew con Makefile de devkitARM / BlocksDS:
+  # dsi-homebrew:
+  #   runs-on: ubuntu-latest
+  #   container: devkitpro/devkitarm:latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - name: Compilar ROM .nds para Nintendo DSi (TWL)
+  #       run: make -C dsi-homebrew
+  #     - uses: actions/upload-artifact@v4
+  #       with:
+  #         name: empires-dsi-rom
+  #         path: dsi-homebrew/*.nds
