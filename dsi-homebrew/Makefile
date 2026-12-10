@@ -32,7 +32,8 @@ CFLAGS		:=	-g -Wall -O2 \
 
 CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS		:=	-g $(ARCH)
-LDFLAGS		:=	-specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+# Do not pass GCC CPU-tuning flags to the linker (LD): ld parses -mtune as -m tune=...
+LDFLAGS		:=	-specs=ds_arm9.specs -g -Wl,-Map,$(notdir $*.map)
 
 LIBS		:=	-lnds9
 
