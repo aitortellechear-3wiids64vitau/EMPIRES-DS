@@ -10,6 +10,8 @@ GAME_TITLE		:= Empires DS
 GAME_SUBTITLE1	:= Isometric RTS 256x192
 GAME_SUBTITLE2	:= DSi 16MB + LAN + SD
 
+export LD := $(CC)
+
 include $(DEVKITARM)/ds_rules
 
 #---------------------------------------------------------------------------------
@@ -32,7 +34,7 @@ CFLAGS		:=	-g -Wall -O2 \
 
 CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS		:=	-g $(ARCH)
-LDFLAGS		:=	-specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+LDFLAGS		:=	-specs=ds_arm9.specs -g -Wl,-Map,$(notdir $*.map)
 
 LIBDIRS		:=	$(LIBNDS)
 ifneq ($(strip $(CALICO)),)
