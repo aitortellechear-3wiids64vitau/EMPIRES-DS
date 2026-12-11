@@ -11,6 +11,80 @@
 
 #define EMP_MAGIC 0x53444D45u // "EMDS"
 
+#define NIFI_QUEUE_SLOTS 8
+#define NIFI_MAX_PAYLOAD 1400
+#define NIFI_HDR_LEN 24
+
+typedef struct {
+    volatile uint16_t len;
+    uint8_t data[NIFI_MAX_PAYLOAD];
+} NifiSlot;
+
+static NifiSlot nifiRxQueue[NIFI_QUEUE_SLOTS];
+static volatile int nifiRxHead = 0;
+static volatile int nifiRxTail = 0;
+static uint16_t nifiTxSeq = 0;
+
+static void nifi_packet_handler(int packetID, int readlength) {
+    if (readlength <= NIFI_HDR_LEN || readlength > 1520) return;
+
+    static uint8_t rawBuf[1536] __attribute__((aligned(4)));
+    Wifi_RxRawReadPacket(packetID, readlength, (unsigned short *)rawBuf);
+
+    // Scan after minimum MAC/RX header offset for EMP_MAGIC ("EMDS" = 45 4D 44 53)
+    int limit = readlength - (int)sizeof(NetHeader);
+    if (limit > 56) limit = 56;
+    int foundOff = -1;
+    for (int off = 16; off <= limit; off++) {
+        if (rawBuf[off] == 0x45 && rawBuf[off + 1] == 0x4D &&
+            rawBuf[off + 2] == 0x44 && rawBuf[off + 3] == 0x53) {
+            foundOff = off;
+            break;
+        }
+    }
+    if (foundOff < 0) return;
+
+    int payloadLen = readlength - foundOff;
+    if (payloadLen < (int)sizeof(NetHeader) || payloadLen > NIFI_MAX_PAYLOAD) return;
+
+    int nextHead = (nifiRxHead + 1) % NIFI_QUEUE_SLOTS;
+    if (nextHead == nifiRxTail) return; // Drop if full
+
+    memcpy(nifiRxQueue[nifiRxHead].data, rawBuf + foundOff, (size_t)payloadLen);
+    nifiRxQueue[nifiRxHead].len = (uint16_t)payloadLen;
+    nifiRxHead = nextHead;
+}
+
+static void nifi_send_raw(const LanSession *lan, const void *buf, size_t len) {
+    if (len > NIFI_MAX_PAYLOAD) return;
+    static uint8_t txFrame[NIFI_HDR_LEN + NIFI_MAX_PAYLOAD + 4] __attribute__((aligned(4)));
+    memset(txFrame, 0, NIFI_HDR_LEN);
+
+    // IEEE 802.11 Data frame header (24 bytes)
+    txFrame[0] = 0x08;
+    txFrame[1] = 0x00;
+    // Broadcast destination + BSSID
+    memset(txFrame + 4, 0xFF, 6);
+    memset(txFrame + 16, 0xFF, 6);
+    // Source MAC (locally administered)
+    txFrame[10] = 0x02;
+    txFrame[11] = 'E';
+    txFrame[12] = 'M';
+    txFrame[13] = 'P';
+    txFrame[14] = 'D';
+    txFrame[15] = lan->isHost ? 0x01 : 0x02;
+
+    uint16_t seq = (uint16_t)((nifiTxSeq++) << 4);
+    txFrame[22] = (uint8_t)(seq & 0xFF);
+    txFrame[23] = (uint8_t)(seq >> 8);
+
+    memcpy(txFrame + NIFI_HDR_LEN, buf, len);
+    size_t total = NIFI_HDR_LEN + len;
+    if (total & 1) txFrame[total++] = 0;
+
+    Wifi_RawTxFrame((u16)total, 0x000A, (u16 *)txFrame);
+}
+
 typedef struct __attribute__((packed)) {
     uint16_t wood;
     uint16_t food;
@@ -50,14 +124,14 @@ typedef struct __attribute__((packed)) {
     uint8_t owner;
     uint8_t type;
     uint8_t state;
-    int16_t xTile8; // xFp >> 4
-    int16_t yTile8; // yFp >> 4
+    int16_t xTile8;
+    int16_t yTile8;
     int16_t hp;
 } NetUnitSnap;
 
 #define UNITS_PER_CHUNK 88
 typedef struct __attribute__((packed)) {
-    NetHeader hdr; // extra = chunkStartIdx / UNITS_PER_CHUNK, seq = activeCount
+    NetHeader hdr;
     uint8_t chunkIdx;
     uint8_t count;
     uint16_t pad;
@@ -86,14 +160,36 @@ static int open_lan_socket(void) {
     return sock;
 }
 
-static void send_pkt(int sock, uint32_t ip, const void *buf, size_t len) {
-    if (sock < 0) return;
+static void send_pkt(const LanSession *lan, uint32_t ip, const void *buf, size_t len) {
+    if (lan->isNifi) {
+        nifi_send_raw(lan, buf, len);
+        return;
+    }
+    if (lan->sock < 0) return;
     struct sockaddr_in dst;
     memset(&dst, 0, sizeof(dst));
     dst.sin_family = AF_INET;
     dst.sin_port = htons(EMP_NET_PORT);
     dst.sin_addr.s_addr = ip;
-    sendto(sock, buf, len, 0, (struct sockaddr *)&dst, sizeof(dst));
+    sendto(lan->sock, buf, len, 0, (struct sockaddr *)&dst, sizeof(dst));
+}
+
+static ssize_t recv_pkt(const LanSession *lan, void *outBuf, size_t maxLen, struct sockaddr_in *outFrom) {
+    if (lan->isNifi) {
+        if (nifiRxTail == nifiRxHead) return -1;
+        uint16_t len = nifiRxQueue[nifiRxTail].len;
+        if (len > maxLen) len = (uint16_t)maxLen;
+        memcpy(outBuf, nifiRxQueue[nifiRxTail].data, len);
+        nifiRxTail = (nifiRxTail + 1) % NIFI_QUEUE_SLOTS;
+        if (outFrom) memset(outFrom, 0, sizeof(*outFrom));
+        return (ssize_t)len;
+    }
+    if (lan->sock < 0) return -1;
+    struct sockaddr_in tmpFrom;
+    socklen_t flen = sizeof(tmpFrom);
+    ssize_t n = recvfrom(lan->sock, outBuf, maxLen, 0, (struct sockaddr *)&tmpFrom, &flen);
+    if (outFrom && n > 0) *outFrom = tmpFrom;
+    return n;
 }
 
 void lan_init(LanSession *lan) {
@@ -103,18 +199,28 @@ void lan_init(LanSession *lan) {
 }
 
 void lan_close(LanSession *lan) {
+    if (lan->isNifi) {
+        Wifi_SetPromiscuousMode(0);
+        Wifi_RawSetPacketHandler(NULL);
+        lan->isNifi = 0;
+    }
     if (lan->sock >= 0) {
         close(lan->sock);
         lan->sock = -1;
     }
+    nifiRxHead = 0;
+    nifiRxTail = 0;
     lan->state = LAN_NONE;
     lan->peerFound = 0;
+    lan->myIpStr[0] = '\0';
+    lan->peerIpStr[0] = '\0';
 }
 
 void lan_start_connect(LanSession *lan, uint8_t asHost, uint8_t myCiv) {
     (void)myCiv;
     lan_close(lan);
     lan->isHost = asHost;
+    lan->isNifi = 0;
     lan->state = LAN_CONNECTING;
     lan->timer = 0;
     snprintf(lan->statusText, sizeof(lan->statusText), "CONECTANDO WIFI WFC...");
@@ -130,18 +236,47 @@ void lan_start_connect(LanSession *lan, uint8_t asHost, uint8_t myCiv) {
     Wifi_AutoConnect();
 }
 
+void lan_start_nifi(LanSession *lan, uint8_t asHost, uint8_t myCiv) {
+    (void)myCiv;
+    lan_close(lan);
+    lan->isHost = asHost;
+    lan->isNifi = 1;
+    lan->timer = 0;
+
+    if (!lan->wifiReady) {
+        if (!Wifi_InitDefault(INIT_ONLY)) {
+            lan->state = LAN_ERROR;
+            snprintf(lan->statusText, sizeof(lan->statusText), "ERROR RADIO LOCAL");
+            return;
+        }
+        lan->wifiReady = 1;
+    }
+
+    Wifi_SetPromiscuousMode(1);
+    Wifi_RawSetPacketHandler(nifi_packet_handler);
+    Wifi_SetChannel(10);
+    Wifi_EnableWifi();
+
+    snprintf(lan->myIpStr, sizeof(lan->myIpStr), "NIFI CH.10");
+    lan->state = asHost ? LAN_HOST_LOBBY : LAN_GUEST_SEARCH;
+    snprintf(lan->statusText, sizeof(lan->statusText),
+             asHost ? "NIFI: ESPERANDO OTRA DS..." : "NIFI: BUSCANDO HOST...");
+}
+
 void lan_guest_send_join(LanSession *lan, uint8_t myCiv) {
-    if (lan->sock < 0 || !lan->peerFound) return;
+    if (!lan->peerFound) return;
+    if (!lan->isNifi && lan->sock < 0) return;
     NetHeader pkt;
     memset(&pkt, 0, sizeof(pkt));
     pkt.magic = EMP_MAGIC;
     pkt.type = 2;
     pkt.civ = myCiv;
-    send_pkt(lan->sock, lan->peerAddr, &pkt, sizeof(pkt));
+    send_pkt(lan, lan->peerAddr, &pkt, sizeof(pkt));
 }
 
 void lan_host_send_start(LanSession *lan, uint8_t hostCiv, uint8_t guestCiv, uint32_t seed) {
-    if (lan->sock < 0 || !lan->peerFound) return;
+    if (!lan->peerFound) return;
+    if (!lan->isNifi && lan->sock < 0) return;
     NetHeader pkt;
     memset(&pkt, 0, sizeof(pkt));
     pkt.magic = EMP_MAGIC;
@@ -149,18 +284,22 @@ void lan_host_send_start(LanSession *lan, uint8_t hostCiv, uint8_t guestCiv, uin
     pkt.civ = hostCiv;
     pkt.extra = guestCiv;
     pkt.seed = seed;
-    send_pkt(lan->sock, lan->peerAddr, &pkt, sizeof(pkt));
+    // Send 3x on NiFi to prevent dropped start packet
+    int repeats = lan->isNifi ? 3 : 1;
+    for (int r = 0; r < repeats; r++) {
+        send_pkt(lan, lan->peerAddr, &pkt, sizeof(pkt));
+    }
     lan->state = LAN_PLAYING;
     lan->matchSeed = seed;
 }
 
 void lan_send_cmd(LanSession *lan, const NetCmdPacket *cmd) {
-    if (lan->sock < 0 || lan->peerAddr == 0) return;
-    send_pkt(lan->sock, lan->peerAddr, cmd, sizeof(*cmd));
+    if (!lan->isNifi && (lan->sock < 0 || lan->peerAddr == 0)) return;
+    send_pkt(lan, lan->peerAddr, cmd, sizeof(*cmd));
 }
 
 void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
-    if (lan->state == LAN_CONNECTING) {
+    if (!lan->isNifi && lan->state == LAN_CONNECTING) {
         int st = Wifi_AssocStatus();
         if (st == ASSOCSTATUS_ASSOCIATED) {
             struct in_addr gw, mask, d1, d2;
@@ -182,60 +321,62 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
         return;
     }
 
-    if (lan->sock < 0) return;
+    if (!lan->isNifi && lan->sock < 0) return;
 
     lan->timer++;
-    if (lan->isHost && lan->state == LAN_HOST_LOBBY && (lan->timer % 30) == 0) {
+    if (lan->isHost && lan->state == LAN_HOST_LOBBY && (lan->timer % 25) == 0) {
         NetHeader hello;
         memset(&hello, 0, sizeof(hello));
         hello.magic = EMP_MAGIC;
         hello.type = 1;
         hello.civ = myCiv;
-        send_pkt(lan->sock, htonl(INADDR_BROADCAST), &hello, sizeof(hello));
+        send_pkt(lan, htonl(INADDR_BROADCAST), &hello, sizeof(hello));
     }
 
-    static uint8_t rxBuf[1500];
+    static uint8_t rxBuf[1500] __attribute__((aligned(4)));
     struct sockaddr_in from;
-    socklen_t flen = sizeof(from);
-    ssize_t n = recvfrom(lan->sock, rxBuf, sizeof(rxBuf), 0, (struct sockaddr *)&from, &flen);
-    if (n >= (ssize_t)sizeof(NetHeader)) {
+    for (int i = 0; i < 4; i++) {
+        ssize_t n = recv_pkt(lan, rxBuf, sizeof(rxBuf), &from);
+        if (n < (ssize_t)sizeof(NetHeader)) break;
         NetHeader *hdr = (NetHeader *)rxBuf;
-        if (hdr->magic == EMP_MAGIC) {
-            if (lan->isHost && hdr->type == 2) {
-                lan->peerFound = 1;
-                lan->peerAddr = from.sin_addr.s_addr;
-                lan->peerCiv = hdr->civ % CIV_COUNT;
-                snprintf(lan->peerIpStr, sizeof(lan->peerIpStr), "%s", inet_ntoa(from.sin_addr));
-                snprintf(lan->statusText, sizeof(lan->statusText), "RIVAL LISTO! PULSA START");
-            } else if (!lan->isHost && hdr->type == 1) {
-                lan->peerFound = 1;
-                lan->peerAddr = from.sin_addr.s_addr;
-                lan->peerCiv = hdr->civ % CIV_COUNT;
-                snprintf(lan->peerIpStr, sizeof(lan->peerIpStr), "%s", inet_ntoa(from.sin_addr));
-                snprintf(lan->statusText, sizeof(lan->statusText), "HOST HALLADO! PULSA A");
-            } else if (!lan->isHost && hdr->type == 3) {
-                lan->peerFound = 1;
-                lan->peerAddr = from.sin_addr.s_addr;
-                lan->state = LAN_PLAYING;
-                lan->matchSeed = hdr->seed;
-                g->localFaction = FACTION_AI1;
-                g->rivalCount = 1;
-                g->menuCiv = (CivId)(hdr->extra % CIV_COUNT);
-                game_start_match_seeded(g, (CivId)(hdr->civ % CIV_COUNT), (CivId)(hdr->extra % CIV_COUNT), hdr->seed);
-            }
+        if (hdr->magic != EMP_MAGIC) continue;
+
+        if (lan->isHost && hdr->type == 2) {
+            lan->peerFound = 1;
+            lan->peerAddr = from.sin_addr.s_addr;
+            lan->peerCiv = hdr->civ % CIV_COUNT;
+            if (lan->isNifi) snprintf(lan->peerIpStr, sizeof(lan->peerIpStr), "NIFI-P2");
+            else snprintf(lan->peerIpStr, sizeof(lan->peerIpStr), "%s", inet_ntoa(from.sin_addr));
+            snprintf(lan->statusText, sizeof(lan->statusText), "RIVAL LISTO! PULSA START");
+        } else if (!lan->isHost && hdr->type == 1) {
+            lan->peerFound = 1;
+            lan->peerAddr = from.sin_addr.s_addr;
+            lan->peerCiv = hdr->civ % CIV_COUNT;
+            if (lan->isNifi) snprintf(lan->peerIpStr, sizeof(lan->peerIpStr), "NIFI-HOST");
+            else snprintf(lan->peerIpStr, sizeof(lan->peerIpStr), "%s", inet_ntoa(from.sin_addr));
+            snprintf(lan->statusText, sizeof(lan->statusText), "HOST HALLADO! PULSA A");
+        } else if (!lan->isHost && hdr->type == 3) {
+            lan->peerFound = 1;
+            lan->peerAddr = from.sin_addr.s_addr;
+            lan->state = LAN_PLAYING;
+            lan->matchSeed = hdr->seed;
+            g->localFaction = FACTION_AI1;
+            g->rivalCount = 1;
+            g->menuCiv = (CivId)(hdr->extra % CIV_COUNT);
+            game_start_match_seeded(g, (CivId)(hdr->civ % CIV_COUNT), (CivId)(hdr->extra % CIV_COUNT), hdr->seed);
+            break;
         }
     }
 }
 
 void lan_tick_match(LanSession *lan, GameState *g) {
-    if (lan->state != LAN_PLAYING || lan->sock < 0) return;
+    if (lan->state != LAN_PLAYING) return;
+    if (!lan->isNifi && lan->sock < 0) return;
 
-    // Receive incoming packets
-    static uint8_t rxBuf[1500];
+    static uint8_t rxBuf[1500] __attribute__((aligned(4)));
     struct sockaddr_in from;
-    socklen_t flen = sizeof(from);
     for (int iter = 0; iter < 6; iter++) {
-        ssize_t n = recvfrom(lan->sock, rxBuf, sizeof(rxBuf), 0, (struct sockaddr *)&from, &flen);
+        ssize_t n = recv_pkt(lan, rxBuf, sizeof(rxBuf), &from);
         if (n < (ssize_t)sizeof(NetHeader)) break;
         NetHeader *hdr = (NetHeader *)rxBuf;
         if (hdr->magic != EMP_MAGIC) continue;
@@ -275,7 +416,7 @@ void lan_tick_match(LanSession *lan, GameState *g) {
             }
             if (ws->gameOver) {
                 g->gameOver = 1;
-                g->playerWon = !ws->playerWon; // Inverted for guest
+                g->playerWon = !ws->playerWon;
             }
         } else if (!lan->isHost && hdr->type == 6 && n >= (ssize_t)sizeof(NetUnitChunkPacket)) {
             const NetUnitChunkPacket *uc = (const NetUnitChunkPacket *)rxBuf;
@@ -288,12 +429,17 @@ void lan_tick_match(LanSession *lan, GameState *g) {
                 const NetUnitSnap *us = &uc->units[i];
                 if (us->idx >= MAX_UNITS) continue;
                 Unit *u = &g->units[us->idx];
+                int32_t newX = ((int32_t)us->xTile8) << 4;
+                int32_t newY = ((int32_t)us->yTile8) << 4;
+                int32_t isoDx = (newX - u->xFp) - (newY - u->yFp);
+                if (isoDx < -4) u->facingLeft = 1;
+                else if (isoDx > 4) u->facingLeft = 0;
                 u->active = 1;
                 u->owner = us->owner;
                 u->type = us->type;
                 u->state = us->state;
-                u->xFp = ((int32_t)us->xTile8) << 4;
-                u->yFp = ((int32_t)us->yTile8) << 4;
+                u->xFp = newX;
+                u->yFp = newY;
                 u->hp = us->hp;
                 u->maxHp = (int16_t)UNIT_STATS[us->type].maxHp;
             }
@@ -335,7 +481,7 @@ void lan_tick_match(LanSession *lan, GameState *g) {
             bs->queueSec = (uint8_t)(g->buildings[i].queueTimer / 6);
         }
         ws.bldCount = (uint8_t)bc;
-        send_pkt(lan->sock, lan->peerAddr, &ws, sizeof(ws));
+        send_pkt(lan, lan->peerAddr, &ws, sizeof(ws));
 
         static NetUnitChunkPacket uc;
         for (int chunk = 0; chunk < 2; chunk++) {
@@ -359,7 +505,7 @@ void lan_tick_match(LanSession *lan, GameState *g) {
                 us->hp = g->units[i].hp;
             }
             uc.count = (uint8_t)cnt;
-            send_pkt(lan->sock, lan->peerAddr, &uc, sizeof(uc));
+            send_pkt(lan, lan->peerAddr, &uc, sizeof(uc));
         }
     }
 }

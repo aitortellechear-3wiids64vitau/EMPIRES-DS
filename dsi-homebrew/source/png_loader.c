@@ -21,6 +21,7 @@ static const char *TEX_FILENAMES[TEX_SLOT_COUNT] = {
     "lancero.png",     // Lancero
     "arquero.png",     // Arquero
     "guerrillero.png", // Guerrillero
+    "explorador.png",  // Caballeria exploradora inicial
     "caballero.png",   // Caballero
     "unica.png",       // Unidad unica
     "ariete.png",      // Ariete

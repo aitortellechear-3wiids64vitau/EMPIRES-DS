@@ -318,20 +318,37 @@ export function renderGameWorldScreen(
     ctx.fillText(ft.text, fx, fy);
   }
 
-  // 4. Building Placement Ghost
+  // 4. Building Placement Ghost & Silhouette Preview
   if (ui.buildModeType && ui.hoverWorld) {
     const bStats = BUILDING_DATA[ui.buildModeType];
     const valid = canPlaceBuilding(state, perspective, ui.buildModeType, ui.hoverWorld.tx, ui.hoverWorld.ty, true);
     const iso = worldToIso(ui.hoverWorld.tx, ui.hoverWorld.ty);
+    const px = Math.round(iso.sx + offsetX);
+    const py = Math.round(iso.sy + offsetY);
     drawIsoDiamond(
       ctx,
-      Math.round(iso.sx + offsetX),
-      Math.round(iso.sy + offsetY),
+      px,
+      py,
       bStats.size * TILE_W,
       bStats.size * TILE_H,
       valid ? 'rgba(34, 197, 94, 0.35)' : 'rgba(239, 68, 68, 0.4)',
       valid ? '#4ADE80' : '#F87171'
     );
+    const ghW = bStats.size * 12;
+    const ghH = bStats.size * 8 + 6;
+    ctx.fillStyle = valid ? 'rgba(74, 222, 128, 0.22)' : 'rgba(248, 113, 113, 0.25)';
+    ctx.fillRect(px - Math.round(ghW / 2), py + Math.round((bStats.size * TILE_H) / 2) - ghH, ghW, ghH);
+    ctx.strokeStyle = valid ? '#86EFAC' : '#FCA5A5';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(
+      px - Math.round(ghW / 2) + 0.5,
+      py + Math.round((bStats.size * TILE_H) / 2) - ghH + 0.5,
+      ghW,
+      ghH
+    );
+    ctx.font = '7px monospace';
+    ctx.fillStyle = valid ? '#BBF7D0' : '#FECACA';
+    ctx.fillText(bStats.name, px - Math.round(bStats.name.length * 2.1), py - 4);
   }
 
   // 5. Marquee Selection Box

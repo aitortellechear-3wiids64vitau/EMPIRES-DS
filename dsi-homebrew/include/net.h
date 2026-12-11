@@ -46,6 +46,7 @@ typedef struct __attribute__((packed)) {
 typedef struct {
     LanModeState state;
     uint8_t isHost;
+    uint8_t isNifi;
     uint8_t wifiReady;
     uint8_t peerFound;
     uint8_t peerCiv;
@@ -64,6 +65,7 @@ struct GameState;
 void lan_init(LanSession *lan);
 void lan_close(LanSession *lan);
 void lan_start_connect(LanSession *lan, uint8_t asHost, uint8_t myCiv);
+void lan_start_nifi(LanSession *lan, uint8_t asHost, uint8_t myCiv);
 void lan_tick_lobby(LanSession *lan, struct GameState *g, uint8_t myCiv);
 void lan_guest_send_join(LanSession *lan, uint8_t myCiv);
 void lan_host_send_start(LanSession *lan, uint8_t hostCiv, uint8_t guestCiv, uint32_t seed);

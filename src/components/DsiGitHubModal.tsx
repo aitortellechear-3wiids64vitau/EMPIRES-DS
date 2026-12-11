@@ -42,11 +42,12 @@ export const DsiGitHubModal: React.FC<DsiGitHubModalProps> = ({ onClose }) => {
         <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
           <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5 space-y-1.5">
             <h3 className="font-semibold text-amber-400">
-              Especificaciones Nintendo DSi (16 MB RAM / 134 MHz ARM9 + LAN + SD)
+              Especificaciones Nintendo DSi (16 MB RAM / 134 MHz ARM9 + NiFi/LAN + SD)
             </h3>
-            <p>• Resolución exacta 256×192 con intercambio Superior/Inferior mediante <strong>X</strong> y 0 botones L/R.</p>
-            <p>• Aprovecha los 16 MB RAM de DSi (mapa 64×64, hasta 176 unidades, 80 edificios y caché de texturas SD).</p>
-            <p>• Multijugador LAN Wi-Fi integrado en la ROM mediante descubrimiento UDP (`dswifi9`, puerto 47777).</p>
+            <p>• Resolución exacta 256×192 con intercambio Superior/Inferior mediante <strong>X</strong>, selección con <strong>A</strong> y 0 botones L/R.</p>
+            <p>• Caballo explorador inicial, giro horizontal al caminar a la izquierda, previsualización de edificios y Modo Reposo al cerrar la consola.</p>
+            <p>• Multijugador <strong>Local sin Wi-Fi (NiFi directo DS ↔ DS)</strong> además de LAN Wi-Fi UDP (puerto 47777).</p>
+            <p>• Menú de Pausa (<code>START</code>) con guardado/carga en <code>SD:/EMPDS/save.bin</code> y música MP3 aleatoria desde <code>SD:/EMPDS/music/1.mp3</code>, <code>2.mp3</code>, <code>3.mp3</code>.</p>
           </div>
 
           <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5 space-y-1.5">
@@ -54,7 +55,7 @@ export const DsiGitHubModal: React.FC<DsiGitHubModalProps> = ({ onClose }) => {
               Texturas PNG en SD: <code className="text-emerald-300">SD:/EMPDS/textures/</code> (max 64×64, transp. Alpha o #FF00FF)
             </h3>
             <p><strong className="text-slate-200">Edificios (32×32 o 48×48):</strong> <code>cu.png</code>, <code>casa.png</code>, <code>cuartel.png</code>, <code>galeria.png</code>, <code>establo.png</code>, <code>herreria.png</code>, <code>taller.png</code>, <code>muelle.png</code>, <code>castillo.png</code>, <code>torre.png</code>, <code>muro.png</code></p>
-            <p><strong className="text-slate-200">Personajes (24×24 o 32×32):</strong> <code>aldeano.png</code>, <code>milicia.png</code>, <code>lancero.png</code>, <code>arquero.png</code>, <code>guerrillero.png</code>, <code>caballero.png</code>, <code>unica.png</code></p>
+            <p><strong className="text-slate-200">Personajes (24×24 o 32×32):</strong> <code>aldeano.png</code>, <code>milicia.png</code>, <code>lancero.png</code>, <code>arquero.png</code>, <code>guerrillero.png</code>, <code>explorador.png</code>, <code>caballero.png</code>, <code>unica.png</code></p>
             <p><strong className="text-slate-200">Vehículos y Barcos (32×32):</strong> <code>ariete.png</code>, <code>mangonel.png</code>, <code>pesquero.png</code>, <code>galera.png</code></p>
           </div>
 

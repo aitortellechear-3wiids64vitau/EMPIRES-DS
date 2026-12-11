@@ -1,7 +1,9 @@
 #include <nds.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include "game.h"
 #include "png_loader.h"
+#include "music.h"
 
 int main(void) {
     uint8_t isDsi = isDSiMode() ? 1 : 0;
@@ -28,20 +30,32 @@ int main(void) {
     u16 *subFb = (u16 *)calloc(DS_W * DS_H, sizeof(u16));
 
     if (!gameState || !mainFb || !subFb) {
-        while (1) swiWaitForVBlank();
+        while (pmMainLoop()) swiWaitForVBlank();
+        return 0;
     }
 
     gameState->isDsiHardware = isDsi;
     textures_init();
+    music_init(0xA5A51234u ^ (uint32_t)TIMER0_DATA);
     game_init_menu(gameState);
 
     touchPosition touch = {0};
 
-    while (1) {
+    // pmMainLoop() handles Nintendo DS/DSi hardware Sleep Mode on lid close
+    while (pmMainLoop()) {
         scanKeys();
         u16 down = keysDown();
         u16 held = keysHeld();
         u16 up = keysUp();
+
+        if (held & KEY_LID) {
+            music_set_paused(1);
+            swiWaitForVBlank();
+            continue;
+        }
+        music_set_paused(0);
+        music_update();
+
         if ((held | down) & KEY_TOUCH) {
             touchRead(&touch);
         }
@@ -63,6 +77,7 @@ int main(void) {
         dmaCopy(subFb, subGfx, DS_W * DS_H * sizeof(u16));
     }
 
+    music_set_paused(1);
     textures_free();
     free(mainFb);
     free(subFb);

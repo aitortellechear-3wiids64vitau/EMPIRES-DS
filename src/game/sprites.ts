@@ -575,32 +575,37 @@ export function drawUnitSprite(
   if (u.type === 'fishing_ship' || u.type === 'galley' || u.type === 'caravel') {
     const waveBob = Math.round(Math.sin(time * 3 + u.id) * 1);
     const wy = y + waveBob;
+    ctx.save();
+    ctx.translate(x, 0);
+    if (dir < 0) ctx.scale(-1, 1);
     ctx.fillStyle = '#93C5FD';
-    ctx.fillRect(x - 9, wy + 2, 18, 1);
+    ctx.fillRect(-9, wy + 2, 18, 1);
     ctx.fillStyle = '#451A03';
-    ctx.fillRect(x - 9, wy - 5, 18, 6);
+    ctx.fillRect(-9, wy - 5, 18, 6);
     ctx.fillStyle = '#92400E';
-    ctx.fillRect(x - 8, wy - 4, 16, 4);
+    ctx.fillRect(-8, wy - 4, 16, 4);
     ctx.fillStyle = '#B45309';
-    ctx.fillRect(x - 10, wy - 5, 20, 2);
+    ctx.fillRect(-10, wy - 5, 20, 2);
+    ctx.fillRect(9, wy - 7, 3, 2); // Prow pointing right (flipped when dir < 0)
     ctx.fillStyle = '#451A03';
-    ctx.fillRect(x - 1, wy - 17, 2, 13);
+    ctx.fillRect(-1, wy - 17, 2, 13);
     if (u.type === 'fishing_ship') {
       ctx.fillStyle = '#F8FAFC';
-      ctx.fillRect(x - 4, wy - 15, 7, 8);
+      ctx.fillRect(-4, wy - 15, 7, 8);
       ctx.fillStyle = pal.main;
-      ctx.fillRect(x - 4, wy - 15, 7, 2);
+      ctx.fillRect(-4, wy - 15, 7, 2);
     } else if (u.type === 'galley') {
       ctx.fillStyle = pal.main;
-      ctx.fillRect(x - 6, wy - 16, 12, 9);
+      ctx.fillRect(-6, wy - 16, 12, 9);
       ctx.fillStyle = pal.trim;
-      ctx.fillRect(x - 2, wy - 14, 4, 5);
+      ctx.fillRect(-2, wy - 14, 4, 5);
     } else {
       ctx.fillStyle = '#F8FAFC';
-      ctx.fillRect(x - 7, wy - 16, 13, 9);
+      ctx.fillRect(-7, wy - 16, 13, 9);
       ctx.fillStyle = pal.main;
-      ctx.fillRect(x - 2, wy - 15, 4, 7);
+      ctx.fillRect(-2, wy - 15, 4, 7);
     }
+    ctx.restore();
     return;
   }
 
@@ -622,24 +627,28 @@ export function drawUnitSprite(
   }
 
   if (u.type === 'mangonel' || u.type === 'organ_gun') {
+    ctx.save();
+    ctx.translate(x, 0);
+    if (dir < 0) ctx.scale(-1, 1);
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    ctx.fillRect(x - 7, y - 1, 14, 3);
+    ctx.fillRect(-7, y - 1, 14, 3);
     ctx.fillStyle = '#78350F';
-    ctx.fillRect(x - 6, y - 7 - bob, 12, 5);
+    ctx.fillRect(-6, y - 7 - bob, 12, 5);
     ctx.fillStyle = '#1E293B';
-    ctx.fillRect(x - 6, y - 3, 3, 3);
-    ctx.fillRect(x + 3, y - 3, 3, 3);
+    ctx.fillRect(-6, y - 3, 3, 3);
+    ctx.fillRect(3, y - 3, 3, 3);
     if (u.type === 'mangonel') {
       ctx.fillStyle = '#B45309';
-      ctx.fillRect(x - 2, y - 13 - bob, 3, 7);
+      ctx.fillRect(-2, y - 13 - bob, 3, 7);
       ctx.fillStyle = '#CBD5E1';
-      ctx.fillRect(x - 4, y - 14 - bob, 4, 2);
+      ctx.fillRect(-4, y - 14 - bob, 4, 2);
     } else {
       ctx.fillStyle = '#F59E0B';
-      ctx.fillRect(x - 2, y - 10 - bob, 9, 4);
+      ctx.fillRect(-2, y - 10 - bob, 9, 4);
       ctx.fillStyle = pal.main;
-      ctx.fillRect(x - 5, y - 9 - bob, 4, 3);
+      ctx.fillRect(-5, y - 9 - bob, 4, 3);
     }
+    ctx.restore();
     return;
   }
 
@@ -662,9 +671,9 @@ export function drawUnitSprite(
 
     if (u.type === 'war_chariot') {
       ctx.fillStyle = '#F59E0B';
-      ctx.fillRect(x - 8, y - 9 - bob, 7, 5);
+      ctx.fillRect(x + (dir > 0 ? -8 : 1), y - 9 - bob, 7, 5);
       ctx.fillStyle = '#FDE047';
-      ctx.fillRect(x - 7, y - 4, 4, 4);
+      ctx.fillRect(x + (dir > 0 ? -7 : 3), y - 4, 4, 4);
     }
 
     ctx.fillStyle = pal.main;
@@ -673,7 +682,7 @@ export function drawUnitSprite(
     ctx.fillRect(x - 2, y - 17 - bob, 4, 3);
     if (u.type === 'coustillier') {
       ctx.fillStyle = '#F43F5E';
-      ctx.fillRect(x - 3, y - 18 - bob, 2, 2);
+      ctx.fillRect(x + (dir > 0 ? -3 : 1), y - 18 - bob, 2, 2);
     }
     ctx.fillStyle = u.type === 'war_chariot' ? '#D97706' : '#F8FAFC';
     ctx.fillRect(x + dir * (4 + swing), y - 16 - bob, 2, 9);

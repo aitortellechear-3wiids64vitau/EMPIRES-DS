@@ -1,6 +1,7 @@
 #include "game.h"
 #include "font.h"
 #include "png_loader.h"
+#include "music.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -77,13 +78,28 @@ static void draw_iso_diamond(u16 *fb, int cx, int topY, int halfW, int halfH, u1
     }
 }
 
+static void draw_iso_diamond_outline(u16 *fb, int cx, int topY, int halfW, int halfH, u16 col, u16 border) {
+    for (int dy = 0; dy <= halfH * 2; dy++) {
+        int py = topY + dy;
+        if ((unsigned)py >= DS_H) continue;
+        int span = (dy <= halfH) ? (dy * halfW) / halfH : ((halfH * 2 - dy) * halfW) / halfH;
+        int x0 = cx - span;
+        int x1 = cx + span;
+        put_px(fb, x0, py, border);
+        put_px(fb, x1, py, border);
+        for (int px = x0 + 1; px < x1; px++) {
+            if (((px + py) & 1) == 0) put_px(fb, px, py, col);
+        }
+    }
+}
+
 static u16 faction_color(uint8_t owner) {
     if (owner == FACTION_PLAYER) return C15(44, 136, 255);
     if (owner == FACTION_AI1) return C15(232, 56, 56);
     return C15(240, 184, 40);
 }
 
-static void blit_sd_texture(u16 *fb, const SDTexture *tex, int sx, int bottomY, u16 teamCol) {
+static void blit_sd_texture(u16 *fb, const SDTexture *tex, int sx, int bottomY, u16 teamCol, uint8_t flipX) {
     int x0 = sx - tex->width / 2;
     int y0 = bottomY - tex->height + 4;
     for (int ty = 0; ty < tex->height; ty++) {
@@ -94,11 +110,10 @@ static void blit_sd_texture(u16 *fb, const SDTexture *tex, int sx, int bottomY, 
         for (int tx = 0; tx < tex->width; tx++) {
             int px = x0 + tx;
             if ((unsigned)px >= DS_W) continue;
-            u16 c = srcRow[tx];
+            u16 c = srcRow[flipX ? (tex->width - 1 - tx) : tx];
             if (c) dstRow[px] = c;
         }
     }
-    // Crisp team badge on base
     fill_rect(fb, sx - 3, bottomY - 1, 7, 3, teamCol);
     draw_rect(fb, sx - 3, bottomY - 1, 7, 3, C15(16, 20, 28));
 }
@@ -124,11 +139,10 @@ static void draw_building_sprite(u16 *fb, const Building *b, int sx, int sy, int
     int h = (b->type == BLD_CASTLE || b->type == BLD_TC) ? 18 : (b->type == BLD_TOWER ? 22 : (b->type == BLD_WALL ? 9 : 13));
     if (b->type == BLD_HOUSE) { w = 13; h = 10; }
 
-    // Contact shadow
     fill_rect(fb, sx - w / 2 + 2, sy, w, 3, C15(20, 26, 20));
 
     if (sdTex && b->built) {
-        blit_sd_texture(fb, sdTex, sx, sy, team);
+        blit_sd_texture(fb, sdTex, sx, sy, team, 0);
         w = sdTex->width;
         h = sdTex->height;
     } else {
@@ -140,7 +154,6 @@ static void draw_building_sprite(u16 *fb, const Building *b, int sx, int sy, int
         fill_rect(fb, sx - w / 2, sy - h, w, h, wall);
         fill_rect(fb, sx, sy - h, w / 2, h, wallShade);
         fill_rect(fb, sx - w / 2 - 1, sy - h - 4, w + 2, 5, roof);
-        // Crenellations / windows
         if (b->type == BLD_CASTLE || b->type == BLD_TOWER || b->type == BLD_TC) {
             for (int m = -w / 2; m < w / 2; m += 4) {
                 fill_rect(fb, sx + m, sy - h - 6, 2, 2, wall);
@@ -148,12 +161,10 @@ static void draw_building_sprite(u16 *fb, const Building *b, int sx, int sy, int
             fill_rect(fb, sx - 2, sy - 7, 4, 7, C15(64, 44, 28));
         }
         draw_rect(fb, sx - w / 2, sy - h, w, h, C15(38, 34, 28));
-        // Flag
         fill_rect(fb, sx, sy - h - 11, 1, 6, C15(220, 220, 220));
         fill_rect(fb, sx + 1, sy - h - 11, 4, 3, team);
     }
 
-    // Fire particles if damaged below 50%
     if (b->hp < b->maxHp / 2) {
         int flick = (frame >> 2) & 3;
         fill_rect(fb, sx - 4 + flick, sy - h + 2, 3, 4, C15(250, 120, 20));
@@ -176,42 +187,63 @@ static void draw_unit_sprite(u16 *fb, const Unit *u, int sx, int sy) {
     TexSlot slot = (TexSlot)(TEX_UNIT_VILLAGER + u->type);
     const SDTexture *sdTex = textures_get(slot);
     int step = ((u->animTick >> 3) & 1) && u->state != USTATE_IDLE ? 1 : 0;
+    int dir = u->facingLeft ? -1 : 1;
 
-    // Ground shadow
     fill_rect(fb, sx - 4, sy, 9, 2, C15(22, 30, 22));
     if (u->selected) {
         draw_rect(fb, sx - 6, sy - 2, 13, 5, C15(64, 255, 96));
     }
 
     if (sdTex) {
-        blit_sd_texture(fb, sdTex, sx, sy + step, team);
+        blit_sd_texture(fb, sdTex, sx, sy + step, team, u->facingLeft);
     } else if (u->type == UNIT_FISHING || u->type == UNIT_GALLEY) {
         fill_rect(fb, sx - 7, sy - 4 + step, 14, 4, C15(136, 86, 46));
+        put_px(fb, sx + dir * 7, sy - 5 + step, C15(168, 108, 60));
         fill_rect(fb, sx - 1, sy - 13 + step, 1, 9, C15(95, 60, 32));
-        fill_rect(fb, sx, sy - 12 + step, 6, 6, u->type == UNIT_GALLEY ? team : C15(236, 236, 224));
+        int sailX = (dir > 0) ? sx : (sx - 6);
+        fill_rect(fb, sailX, sy - 12 + step, 6, 6, u->type == UNIT_GALLEY ? team : C15(236, 236, 224));
     } else if (u->type == UNIT_RAM || u->type == UNIT_MANGONEL) {
         fill_rect(fb, sx - 6, sy - 6 + step, 12, 5, C15(140, 92, 48));
         fill_rect(fb, sx - 5, sy - 2, 3, 3, C15(65, 42, 24));
         fill_rect(fb, sx + 2, sy - 2, 3, 3, C15(65, 42, 24));
         if (u->type == UNIT_MANGONEL) {
             fill_rect(fb, sx - 1, sy - 11 + step, 2, 6, C15(110, 74, 38));
-            fill_rect(fb, sx - 3, sy - 12 + step, 4, 2, C15(180, 185, 195));
+            fill_rect(fb, sx + (dir > 0 ? -1 : -3), sy - 12 + step, 4, 2, C15(180, 185, 195));
         } else {
             fill_rect(fb, sx - 7, sy - 7 + step, 14, 3, team);
+            fill_rect(fb, sx + dir * 6, sy - 5 + step, 3, 2, C15(185, 195, 205));
         }
+    } else if (u->type == UNIT_SCOUT) {
+        // Swift Explorer Horse facing dir (-1 left, +1 right)
+        fill_rect(fb, sx - 5, sy - 5 + step, 10, 4, C15(168, 112, 62));
+        fill_rect(fb, sx - 4, sy - 1 + step, 2, 2, C15(120, 78, 40));
+        fill_rect(fb, sx + 2, sy - 1 + step, 2, 2, C15(120, 78, 40));
+        // Horse neck & head in facing direction
+        int hx = (dir > 0) ? (sx + 3) : (sx - 6);
+        fill_rect(fb, hx, sy - 9 + step, 3, 4, C15(152, 98, 52));
+        put_px(fb, (dir > 0) ? (sx + 6) : (sx - 7), sy - 8 + step, C15(132, 82, 42));
+        // Rider + scout pennant
+        fill_rect(fb, sx - 2, sy - 10 + step, 4, 5, team);
+        fill_rect(fb, sx - 1, sy - 13 + step, 3, 3, C15(235, 205, 170));
+        fill_rect(fb, sx - dir * 3, sy - 15 + step, 1, 7, C15(200, 200, 200));
+        fill_rect(fb, sx - dir * 3 + (dir > 0 ? -3 : 1), sy - 15 + step, 3, 2, C15(250, 215, 70));
     } else if (u->type == UNIT_KNIGHT || u->type == UNIT_UNIQUE) {
         fill_rect(fb, sx - 5, sy - 6 + step, 10, 5, C15(145, 96, 56));
+        int hx = (dir > 0) ? (sx + 4) : (sx - 6);
+        fill_rect(fb, hx, sy - 9 + step, 2, 4, C15(125, 82, 46));
         fill_rect(fb, sx - 2, sy - 11 + step, 5, 6, team);
         fill_rect(fb, sx - 1, sy - 14 + step, 3, 3, C15(235, 205, 170));
-        fill_rect(fb, sx + 4, sy - 13 + step, 1, 7, C15(215, 225, 240));
+        fill_rect(fb, sx + dir * 4, sy - 13 + step, 1, 7, C15(215, 225, 240));
     } else {
         fill_rect(fb, sx - 2, sy - 7 + step, 5, 6, team);
         fill_rect(fb, sx - 1, sy - 10 + step, 3, 3, C15(235, 205, 170));
+        // Subtle eyes/face direction dot
+        put_px(fb, sx + dir, sy - 9 + step, C15(40, 30, 25));
         if (u->type == UNIT_ARCHER || u->type == UNIT_SKIRMISHER) {
-            put_px(fb, sx + 3, sy - 7, C15(180, 130, 60));
-            put_px(fb, sx + 3, sy - 5, C15(180, 130, 60));
+            put_px(fb, sx + dir * 3, sy - 7 + step, C15(180, 130, 60));
+            put_px(fb, sx + dir * 3, sy - 5 + step, C15(180, 130, 60));
         } else if (u->type == UNIT_MILITIA || u->type == UNIT_SPEARMAN) {
-            fill_rect(fb, sx + 3, sy - 11, 1, 7, C15(210, 220, 235));
+            fill_rect(fb, sx + dir * 3, sy - 11 + step, 1, 7, C15(210, 220, 235));
         }
     }
 
@@ -220,6 +252,43 @@ static void draw_unit_sprite(u16 *fb, const Unit *u, int sx, int sy) {
         fill_rect(fb, sx - 4, sy - 17, 8, 2, C15(140, 20, 20));
         fill_rect(fb, sx - 4, sy - 17, filled, 2, C15(60, 235, 70));
     }
+}
+
+static void draw_pause_overlay(const GameState *g, u16 *fb) {
+    fill_rect(fb, 36, 18, 184, 158, C15(14, 20, 32));
+    draw_rect(fb, 36, 18, 184, 158, C15(230, 185, 70));
+    draw_rect(fb, 38, 20, 180, 154, C15(85, 115, 160));
+    draw_text(fb, 94, 25, "MENU PAUSA", C15(255, 220, 95));
+
+    char musMuteLbl[32];
+    char musTrackLbl[32];
+    snprintf(musMuteLbl, sizeof(musMuteLbl), "MUSICA: %s", music_is_muted() ? "SILENCIO" : "ACTIVA");
+    snprintf(musTrackLbl, sizeof(musTrackLbl), "PISTA: %s", music_status_label());
+    const char *items[7] = {
+        "REANUDAR PARTIDA",
+        "GUARDAR EN SD",
+        "CARGAR DE SD",
+        musMuteLbl,
+        musTrackLbl,
+        g->gameOnBottom ? "PANTALLA: ABAJO (X)" : "PANTALLA: ARRIBA (X)",
+        "SALIR AL MENU"
+    };
+
+    for (int i = 0; i < 7; i++) {
+        int y = 38 + i * 19;
+        uint8_t sel = (g->pauseSel == i);
+        u16 bg = sel ? C15(42, 74, 118) : C15(22, 32, 48);
+        u16 brd = sel ? C15(245, 205, 85) : C15(65, 88, 122);
+        fill_rect(fb, 46, y, 164, 16, bg);
+        draw_rect(fb, 46, y, 164, 16, brd);
+        draw_text(fb, 52, y + 5, items[i], sel ? C15(255, 245, 175) : C15(205, 220, 238));
+    }
+}
+
+static void draw_btn(u16 *fb, int x, int y, int w, int h, const char *label, u16 bg, u16 brd) {
+    fill_rect(fb, x, y, w, h, bg);
+    draw_rect(fb, x, y, w, h, brd);
+    draw_text(fb, x + 4, y + (h - 7) / 2, label, C15(245, 248, 255));
 }
 
 void render_game_screen(const GameState *g, u16 *fb) {
@@ -308,6 +377,44 @@ void render_game_screen(const GameState *g, u16 *fb) {
         else fill_rect(fb, sx - 1, sy - 6, 2, 2, C15(255, 240, 130));
     }
 
+    // Building Placement Preview (footprint + ghost wireframe + cost badge)
+    if (!g->paused && g->buildPlaceType >= 0 && g->buildPlaceType < BLD_TYPE_COUNT) {
+        BuildingType bt = (BuildingType)g->buildPlaceType;
+        int32_t txFp, tyFp;
+        game_screen_to_tile(g, g->cursorX, g->cursorY, &txFp, &tyFp);
+        int ptx = txFp >> FP_SHIFT;
+        int pty = tyFp >> FP_SHIFT;
+        int sz = BLD_STATS[bt].size;
+        uint8_t valid = game_can_place_building(g, bt, ptx, pty);
+        u16 fillC = valid ? C15(40, 210, 85) : C15(215, 45, 45);
+        u16 brdC  = valid ? C15(135, 255, 160) : C15(255, 120, 120);
+
+        for (int dy = 0; dy < sz; dy++) {
+            for (int dx = 0; dx < sz; dx++) {
+                int sx, sy;
+                game_tile_to_screen(g, (ptx + dx) * FP_ONE, (pty + dy) * FP_ONE, &sx, &sy);
+                draw_iso_diamond_outline(fb, sx, sy, ISO_TW / 2, ISO_TH / 2, fillC, brdC);
+            }
+        }
+        int csx, csy;
+        game_tile_to_screen(g, ptx * FP_ONE + (sz * FP_ONE) / 2, pty * FP_ONE + (sz * FP_ONE) / 2, &csx, &csy);
+        int gw = sz * 12;
+        int gh = 14;
+        draw_rect(fb, csx - gw / 2, csy - gh, gw, gh, brdC);
+
+        char prevLbl[32];
+        snprintf(prevLbl, sizeof(prevLbl), "%s M:%d", BLD_STATS[bt].name, BLD_STATS[bt].costWood);
+        int lw = (int)strlen(prevLbl) * 6 + 6;
+        int lx = csx - lw / 2;
+        int ly = csy - gh - 14;
+        if (lx < 2) lx = 2;
+        if (lx + lw > DS_W - 2) lx = DS_W - 2 - lw;
+        if (ly < 2) ly = csy + 6;
+        fill_rect(fb, lx, ly, lw, 11, C15(12, 18, 28));
+        draw_rect(fb, lx, ly, lw, 11, brdC);
+        draw_text(fb, lx + 3, ly + 2, prevLbl, brdC);
+    }
+
     if (g->pingTimer > 0) {
         int px, py;
         game_tile_to_screen(g, g->pingXFp, g->pingYFp, &px, &py);
@@ -323,7 +430,7 @@ void render_game_screen(const GameState *g, u16 *fb) {
     fill_rect(fb, cx, cy - 5, 1, 4, curCol);
     fill_rect(fb, cx, cy + 2, 1, 4, curCol);
 
-    if (g->hoverMsg[0] && !g->gameOnBottom) {
+    if (g->hoverMsg[0] && !g->gameOnBottom && g->buildPlaceType < 0 && !g->paused) {
         int lw = (int)strlen(g->hoverMsg) * 6 + 6;
         int lx = cx - lw / 2;
         int ly = cy - 18;
@@ -350,9 +457,7 @@ void render_game_screen(const GameState *g, u16 *fb) {
     }
 
     if (g->paused) {
-        fill_rect(fb, 88, 82, 80, 24, C15(12, 16, 26));
-        draw_rect(fb, 88, 82, 80, 24, C15(240, 190, 60));
-        draw_text(fb, 112, 91, "PAUSA", C15(255, 220, 80));
+        draw_pause_overlay(g, fb);
     }
     if (g->gameOver) {
         fill_rect(fb, 52, 72, 152, 46, C15(12, 16, 26));
@@ -362,26 +467,57 @@ void render_game_screen(const GameState *g, u16 *fb) {
     }
 }
 
-static void draw_btn(u16 *fb, int x, int y, int w, int h, const char *label, u16 bg, u16 brd) {
-    fill_rect(fb, x, y, w, h, bg);
-    draw_rect(fb, x, y, w, h, brd);
-    draw_text(fb, x + 4, y + (h - 7) / 2, label, C15(245, 248, 255));
+static void draw_res_icon(u16 *fb, int x, int y, int kind) {
+    if (kind == 0) { // Wood log
+        fill_rect(fb, x, y + 1, 6, 4, C15(145, 92, 48));
+        fill_rect(fb, x + 4, y + 1, 2, 4, C15(198, 148, 86));
+    } else if (kind == 1) { // Food berry/meat
+        fill_rect(fb, x + 1, y + 1, 4, 5, C15(220, 52, 58));
+        put_px(fb, x + 2, y, C15(72, 200, 72));
+    } else if (kind == 2) { // Gold nugget
+        fill_rect(fb, x + 1, y + 1, 4, 4, C15(245, 200, 48));
+        put_px(fb, x + 2, y + 2, C15(255, 246, 170));
+    } else if (kind == 3) { // Stone block
+        fill_rect(fb, x, y + 1, 5, 4, C15(160, 168, 178));
+        put_px(fb, x + 1, y + 2, C15(215, 222, 232));
+    } else { // Population helm/head
+        fill_rect(fb, x + 1, y + 1, 4, 3, C15(105, 225, 130));
+        fill_rect(fb, x, y + 4, 6, 2, C15(70, 165, 95));
+    }
 }
 
 void render_hud_screen(const GameState *g, u16 *fb) {
-    fill_rect(fb, 0, 0, DS_W, DS_H, C15(18, 24, 34));
+    fill_rect(fb, 0, 0, DS_W, DS_H, C15(16, 22, 32));
 
-    fill_rect(fb, 0, 0, DS_W, 16, C15(28, 36, 50));
+    // Medieval top resource bar with pixel icons
+    fill_rect(fb, 0, 0, DS_W, 17, C15(26, 34, 48));
+    fill_rect(fb, 0, 16, DS_W, 1, C15(190, 152, 68));
     char buf[48];
     const FactionState *f = &g->factions[g->localFaction];
-    snprintf(buf, sizeof(buf), "M:%d C:%d O:%d P:%d", f->wood, f->food, f->gold, f->stone);
-    draw_text(fb, 4, 5, buf, C15(250, 232, 165));
+
+    draw_res_icon(fb, 3, 5, 0);
+    snprintf(buf, sizeof(buf), "%d", f->wood);
+    draw_text(fb, 11, 5, buf, C15(235, 195, 135));
+
+    draw_res_icon(fb, 48, 5, 1);
+    snprintf(buf, sizeof(buf), "%d", f->food);
+    draw_text(fb, 56, 5, buf, C15(255, 160, 160));
+
+    draw_res_icon(fb, 94, 5, 2);
+    snprintf(buf, sizeof(buf), "%d", f->gold);
+    draw_text(fb, 102, 5, buf, C15(255, 225, 95));
+
+    draw_res_icon(fb, 140, 5, 3);
+    snprintf(buf, sizeof(buf), "%d", f->stone);
+    draw_text(fb, 148, 5, buf, C15(195, 208, 224));
+
+    draw_res_icon(fb, 196, 5, 4);
     snprintf(buf, sizeof(buf), "%d/%d", f->pop, f->popCap);
-    draw_text(fb, 214, 5, buf, C15(140, 235, 160));
+    draw_text(fb, 204, 5, buf, C15(140, 235, 160));
 
     // Minimap (72x72)
     fill_rect(fb, 3, 19, 74, 74, C15(8, 12, 18));
-    draw_rect(fb, 3, 19, 74, 74, C15(180, 148, 70));
+    draw_rect(fb, 3, 19, 74, 74, C15(190, 152, 68));
     for (int y = 0; y < MAP_SIZE; y++) {
         int py = 20 + (y * 72) / MAP_SIZE;
         for (int x = 0; x < MAP_SIZE; x++) {
@@ -415,16 +551,19 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     }
 
     const char *ageNames[4] = {"ALTA EDAD", "FEUDAL", "CASTILLOS", "IMPERIAL"};
-    draw_text(fb, 4, 98, CIV_DEFS[f->civ].name, C15(110, 195, 255));
-    draw_text(fb, 4, 108, ageNames[f->age], C15(245, 205, 90));
+    draw_text(fb, 4, 97, CIV_DEFS[f->civ].name, C15(110, 195, 255));
+    draw_text(fb, 4, 107, ageNames[f->age], C15(245, 205, 90));
     snprintf(buf, sizeof(buf), "BAJAS:%d", f->kills);
-    draw_text(fb, 4, 118, buf, C15(210, 220, 230));
-    snprintf(buf, sizeof(buf), "TEX:%d/22", textures_loaded_count());
-    draw_text(fb, 4, 130, buf, C15(140, 220, 185));
-    draw_text(fb, 4, 141, g->lan.state == LAN_PLAYING ? "LAN ACTIVO" : (g->isDsiHardware ? "DSI 16MB" : "DS MODO"), C15(150, 175, 215));
-    draw_text(fb, 4, 151, "SEL+PAD=PAN", C15(150, 165, 185));
+    draw_text(fb, 4, 117, buf, C15(210, 220, 230));
+    snprintf(buf, sizeof(buf), "TEX:%d/23", textures_loaded_count());
+    draw_text(fb, 4, 128, buf, C15(140, 220, 185));
+    draw_text(fb, 4, 139,
+              g->lan.state == LAN_PLAYING ? (g->lan.isNifi ? "NIFI ACTIVO" : "LAN ACTIVO") :
+              (g->isDsiHardware ? "DSI 16MB" : "DS MODO"),
+              C15(150, 175, 215));
+    draw_text(fb, 4, 150, "START: PAUSA", C15(230, 195, 95));
 
-    draw_rect(fb, 82, 19, 170, 140, C15(64, 78, 102));
+    draw_rect(fb, 82, 19, 170, 140, C15(72, 90, 120));
     if (g->buildMenuOpen) {
         snprintf(buf, sizeof(buf), "OBRAS P.%d/2:", g->buildPage + 1);
         draw_text(fb, 86, 21, buf, C15(250, 210, 90));
@@ -449,7 +588,8 @@ void render_hud_screen(const GameState *g, u16 *fb) {
             draw_btn(fb, 86, 32, 78, 26, "ARQUERO", C15(42, 68, 42), C15(100, 190, 100));
             draw_btn(fb, 168, 32, 78, 26, "GUERRILL.", C15(42, 68, 56), C15(100, 190, 150));
         } else if (sb->type == BLD_STABLE) {
-            draw_btn(fb, 86, 32, 78, 26, "CABALLERO", C15(42, 54, 86), C15(105, 145, 225));
+            draw_btn(fb, 86, 32, 78, 26, "EXPLORAD.", C15(46, 70, 56), C15(120, 210, 145));
+            draw_btn(fb, 168, 32, 78, 26, "CABALLERO", C15(42, 54, 86), C15(105, 145, 225));
         } else if (sb->type == BLD_SIEGE) {
             draw_btn(fb, 86, 32, 78, 26, "ARIETE", C15(74, 56, 38), C15(195, 145, 85));
             draw_btn(fb, 168, 32, 78, 26, "MANGONEL", C15(84, 60, 38), C15(215, 155, 85));
@@ -475,86 +615,114 @@ void render_hud_screen(const GameState *g, u16 *fb) {
                  g->touchActionMode ? "MODO: ATACAR" : "MODO: INTELIG.",
                  g->touchActionMode ? C15(115, 38, 38) : C15(38, 72, 115),
                  C15(200, 210, 230));
-        draw_text(fb, 86, 74, "A: SELECC. / ORDEN", C15(175, 190, 210));
-        draw_text(fb, 86, 86, "B: CANCELAR", C15(175, 190, 210));
-        draw_text(fb, 86, 98, "Y: IR AL CU", C15(175, 190, 210));
-        draw_text(fb, 86, 110, "X: CAMBIAR PANT.", C15(115, 200, 255));
+        draw_text(fb, 86, 72, "A: SEL.(2X=GRUPO)/ORD", C15(175, 190, 210));
+        draw_text(fb, 86, 85, "B: CANCELAR", C15(175, 190, 210));
+        draw_text(fb, 86, 98, "Y: IR AL CU  X: PANT.", C15(175, 190, 210));
+        snprintf(buf, sizeof(buf), "MUS: %s", music_status_label());
+        draw_text(fb, 86, 114, buf, C15(160, 225, 175));
     }
 
     draw_btn(fb, 2,   164, 58, 24, "ALD?",  C15(45, 58, 76), C15(120, 150, 190));
     draw_btn(fb, 64,  164, 58, 24, "CU",    C15(45, 58, 76), C15(120, 150, 190));
     draw_btn(fb, 126, 164, 60, 24, "OBRA",  C15(68, 56, 36), C15(210, 170, 85));
     draw_btn(fb, 190, 164, 64, 24, "X:PANT",C15(34, 72, 124),C15(100, 175, 255));
+
+    if (g->paused) {
+        draw_pause_overlay(g, fb);
+    }
 }
 
 void render_menu_top(const GameState *g, u16 *fb) {
     fill_rect(fb, 0, 0, DS_W, DS_H, C15(14, 20, 32));
-    draw_rect(fb, 6, 6, DS_W - 12, DS_H - 12, C15(210, 170, 75));
-    draw_text(fb, 62, 18, "EMPIRES DS (DSI)", C15(250, 210, 85));
-    char hwbuf[40];
-    snprintf(hwbuf, sizeof(hwbuf), "%s  SD:%s  TEX:%d/22",
-             g->isDsiHardware ? "DSI 16MB/134MHZ" : "DS MODO",
+    draw_rect(fb, 5, 5, DS_W - 10, DS_H - 10, C15(210, 170, 75));
+    draw_text(fb, 62, 13, "EMPIRES DS (DSI)", C15(250, 210, 85));
+    char hwbuf[44];
+    snprintf(hwbuf, sizeof(hwbuf), "%s SD:%s T:%d/23 M:%s",
+             g->isDsiHardware ? "DSI16" : "DS",
              textures_fat_ok() ? "OK" : "NO",
-             textures_loaded_count());
-    draw_text(fb, 22, 32, hwbuf, C15(140, 220, 185));
+             textures_loaded_count(),
+             music_status_label());
+    draw_text(fb, 14, 25, hwbuf, C15(140, 220, 185));
 
     if (g->lan.state != LAN_NONE) {
-        fill_rect(fb, 18, 52, 220, 108, C15(20, 30, 46));
-        draw_rect(fb, 18, 52, 220, 108, C15(80, 170, 235));
-        draw_text(fb, 28, 62, g->lan.isHost ? "SALA LAN (HOST P1)" : "BUSCAR LAN (GUEST P2)", C15(255, 230, 110));
-        draw_text(fb, 28, 80, g->lan.statusText, C15(120, 240, 160));
+        fill_rect(fb, 16, 46, 224, 114, C15(20, 30, 46));
+        draw_rect(fb, 16, 46, 224, 114, C15(80, 170, 235));
+        draw_text(fb, 24, 56,
+                  g->lan.isNifi ? (g->lan.isHost ? "LOCAL NIFI (HOST P1)" : "LOCAL NIFI (GUEST P2)") :
+                  (g->lan.isHost ? "SALA LAN WIFI (HOST)" : "BUSCAR LAN WIFI"),
+                  C15(255, 230, 110));
+        draw_text(fb, 24, 74, g->lan.statusText, C15(120, 240, 160));
         if (g->lan.myIpStr[0]) {
             char ipb[40];
-            snprintf(ipb, sizeof(ipb), "MI IP: %s", g->lan.myIpStr);
-            draw_text(fb, 28, 98, ipb, C15(200, 220, 240));
+            snprintf(ipb, sizeof(ipb), "RED: %s", g->lan.myIpStr);
+            draw_text(fb, 24, 92, ipb, C15(200, 220, 240));
         }
         if (g->lan.peerFound) {
             char pb[40];
             snprintf(pb, sizeof(pb), "RIVAL: %s (%s)", g->lan.peerIpStr, CIV_DEFS[g->lan.peerCiv % CIV_COUNT].name);
-            draw_text(fb, 28, 114, pb, C15(245, 200, 100));
+            draw_text(fb, 24, 108, pb, C15(245, 200, 100));
         }
-        draw_text(fb, 28, 138, "B: VOLVER AL MENU", C15(230, 120, 120));
+        draw_text(fb, 24, 134, "B: VOLVER AL MENU", C15(230, 120, 120));
         return;
     }
 
     const CivDef *c = &CIV_DEFS[g->menuCiv];
-    fill_rect(fb, 18, 48, 220, 64, C15(24, 34, 52));
-    draw_rect(fb, 18, 48, 220, 64, C15(80, 130, 195));
-    draw_text(fb, 26, 56, "CIV (< / >):", C15(160, 185, 210));
-    draw_text(fb, 104, 56, c->name, C15(255, 235, 130));
-    draw_text(fb, 26, 72, "BONO:", C15(160, 185, 210));
-    draw_text(fb, 64, 72, c->bonusShort, C15(120, 240, 150));
-    draw_text(fb, 26, 88, "UNICA:", C15(160, 185, 210));
-    draw_text(fb, 70, 88, c->uniqueName, C15(225, 150, 245));
+    fill_rect(fb, 16, 40, 224, 52, C15(24, 34, 52));
+    draw_rect(fb, 16, 40, 224, 52, C15(80, 130, 195));
+    draw_text(fb, 22, 46, "CIV (< / >):", C15(160, 185, 210));
+    draw_text(fb, 100, 46, c->name, C15(255, 235, 130));
+    draw_text(fb, 22, 60, "BONO:", C15(160, 185, 210));
+    draw_text(fb, 58, 60, c->bonusShort, C15(120, 240, 150));
+    draw_text(fb, 22, 74, "UNICA:", C15(160, 185, 210));
+    draw_text(fb, 64, 74, c->uniqueName, C15(225, 150, 245));
 
     const char *modeNames[MENU_OPT_COUNT] = {
-        "MODO: LIBRE (0 RIVALES)",
-        "MODO: 1 RIVAL IA",
-        "MODO: 2 RIVALES IA",
-        "LAN WIFI: CREAR SALA (HOST)",
+        "LIBRE (0 RIVALES)",
+        "ESCARAMUZA: 1 RIVAL IA",
+        "ESCARAMUZA: 2 RIVALES IA",
+        g->hasSaveFile ? "CARGAR PARTIDA (SD OK)" : "CARGAR PARTIDA (SD VACIA)",
+        "SIN WIFI: CREAR (NIFI DS)",
+        "SIN WIFI: UNIRSE (NIFI DS)",
+        "LAN WIFI: CREAR SALA",
         "LAN WIFI: UNIRSE A SALA"
     };
-    fill_rect(fb, 18, 120, 220, 32, C15(22, 32, 48));
-    draw_rect(fb, 18, 120, 220, 32, C15(200, 165, 70));
-    draw_text(fb, 26, 126, "^/v MODO:", C15(165, 185, 210));
-    draw_text(fb, 26, 138, modeNames[g->menuOption], C15(255, 225, 110));
 
-    draw_text(fb, 34, 162, "X: PANTALLA  START/A: OK", C15(180, 210, 235));
+    fill_rect(fb, 16, 98, 224, 62, C15(20, 30, 46));
+    draw_rect(fb, 16, 98, 224, 62, C15(200, 165, 70));
+    draw_text(fb, 22, 103, "^/v ELIGE MODO:", C15(165, 185, 210));
+
+    int winStart = (int)g->menuOption - 1;
+    if (winStart < 0) winStart = 0;
+    if (winStart > MENU_OPT_COUNT - 3) winStart = MENU_OPT_COUNT - 3;
+    for (int row = 0; row < 3; row++) {
+        int idx = winStart + row;
+        int ry = 115 + row * 14;
+        uint8_t isSel = (idx == (int)g->menuOption);
+        if (isSel) {
+            fill_rect(fb, 20, ry - 1, 216, 12, C15(40, 68, 108));
+        }
+        char line[38];
+        snprintf(line, sizeof(line), "%c %s", isSel ? '>' : ' ', modeNames[idx]);
+        draw_text(fb, 22, ry + 1, line, isSel ? C15(255, 235, 115) : C15(180, 195, 215));
+    }
+
+    draw_text(fb, 26, 168, "X: PANTALLA   A/START: OK", C15(180, 210, 235));
 }
 
 void render_menu_bottom(const GameState *g, u16 *fb) {
     fill_rect(fb, 0, 0, DS_W, DS_H, C15(18, 26, 40));
-    draw_text(fb, 22, 16, "TEXTURAS SD: /EMPDS/TEXTURES/", C15(250, 215, 95));
-    draw_text(fb, 16, 34, "- CRUCETA: CURSOR / CAMARA", C15(215, 225, 240));
-    draw_text(fb, 16, 48, "- SELECT+CRUCETA: PAN RAPIDO", C15(215, 225, 240));
-    draw_text(fb, 16, 62, "- X: CAMBIAR PANT. ARRIBA/ABAJO", C15(120, 215, 255));
-    draw_text(fb, 16, 76, "- A: SELECCIONAR / ORDENAR", C15(215, 225, 240));
-    draw_text(fb, 16, 90, "- Y: CENTRO URBANO  B: CANCEL", C15(215, 225, 240));
-    draw_text(fb, 16, 104, "- SIN BOTONES L NI R", C15(130, 235, 145));
+    draw_text(fb, 16, 12, "SD: /EMPDS/TEXTURES/ Y /MUSIC/", C15(250, 215, 95));
+    draw_text(fb, 14, 28, "- CRUCETA: CURSOR / CAMARA", C15(215, 225, 240));
+    draw_text(fb, 14, 42, "- A: SEL. UNIDAD (2X=GRUPO)", C15(215, 225, 240));
+    draw_text(fb, 14, 56, "- START: PAUSA / GUARDAR SD", C15(140, 235, 170));
+    draw_text(fb, 14, 70, "- X: CAMBIAR PANT. ARRIBA/ABAJO", C15(120, 215, 255));
+    draw_text(fb, 14, 84, "- CIERRA LA CONSOLA: REPOSO", C15(245, 210, 130));
+    draw_text(fb, 14, 98, "- INICIAS CON CABALLO EXPLOR.", C15(215, 225, 240));
+    draw_text(fb, 14, 112, "- SIN BOTONES L NI R", C15(130, 235, 145));
 
     char sbuf[32];
     snprintf(sbuf, sizeof(sbuf), "JUEGO: %s", g->gameOnBottom ? "ABAJO (TACTIL)" : "ARRIBA");
-    draw_text(fb, 54, 124, sbuf, C15(250, 220, 120));
+    draw_text(fb, 54, 128, sbuf, C15(250, 220, 120));
 
     draw_btn(fb, 68, 146, 120, 32, "  INICIAR!", C15(34, 108, 62), C15(100, 235, 140));
 }

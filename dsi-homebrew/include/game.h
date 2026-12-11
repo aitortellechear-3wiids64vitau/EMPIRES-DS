@@ -62,6 +62,7 @@ typedef enum {
     UNIT_SPEARMAN,
     UNIT_ARCHER,
     UNIT_SKIRMISHER,
+    UNIT_SCOUT,
     UNIT_KNIGHT,
     UNIT_UNIQUE,
     UNIT_RAM,
@@ -99,6 +100,9 @@ typedef enum {
     MENU_OPT_SOLO_0 = 0,
     MENU_OPT_SOLO_1,
     MENU_OPT_SOLO_2,
+    MENU_OPT_LOAD_SD,
+    MENU_OPT_NIFI_HOST,
+    MENU_OPT_NIFI_JOIN,
     MENU_OPT_LAN_HOST,
     MENU_OPT_LAN_JOIN,
     MENU_OPT_COUNT
@@ -147,6 +151,7 @@ typedef struct {
     uint8_t state;
     uint8_t selected;
     uint8_t carryType; // 0=wood,1=food,2=gold,3=stone
+    uint8_t facingLeft;
     int16_t carryAmt;
     int32_t xFp;
     int32_t yFp;
@@ -222,6 +227,9 @@ typedef struct GameState {
     MenuOption menuOption;
     CivId menuCiv;
     uint8_t selectHeldUsed;
+    uint8_t pauseSel;
+    uint8_t hasSaveFile;
+    int32_t lastAFrame;
 
     uint8_t tiles[MAP_SIZE][MAP_SIZE];
     uint16_t resLeft[MAP_SIZE][MAP_SIZE];
@@ -270,6 +278,10 @@ void game_center_on_tc(GameState *g);
 void game_select_idle_villager(GameState *g);
 void game_set_status(GameState *g, const char *msg);
 void game_apply_remote_cmd(GameState *g, uint8_t faction, const NetCmdPacket *cmd);
+uint8_t game_can_place_building(const GameState *g, BuildingType bt, int tx, int ty);
+uint8_t game_check_save_exists(void);
+uint8_t game_save_sd(GameState *g);
+uint8_t game_load_sd(GameState *g);
 
 void render_game_screen(const GameState *g, u16 *fb);
 void render_hud_screen(const GameState *g, u16 *fb);

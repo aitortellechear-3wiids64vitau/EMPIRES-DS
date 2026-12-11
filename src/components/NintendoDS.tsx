@@ -1311,6 +1311,58 @@ export const NintendoDS: React.FC<NintendoDSProps> = ({
         </div>
       </div>
 
+      {/* Pause Menu Overlay (with Save/Load inside Pause Menu) */}
+      {paused && !winnerInfo && !lanSession && (
+        <div className="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xs bg-slate-900 border-2 border-amber-500/80 rounded-xl p-5 shadow-2xl space-y-2.5 text-center">
+            <h2 className="font-pixel text-base text-amber-400 tracking-wide pb-1">MENÚ DE PAUSA</h2>
+            <button
+              onClick={togglePause}
+              className="w-full py-2 px-3 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>Reanudar partida</span>
+            </button>
+            <button
+              onClick={handleQuickSave}
+              className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Guardar partida</span>
+            </button>
+            <button
+              onClick={() => {
+                onLoadLocal();
+                togglePause();
+              }}
+              className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-semibold rounded-lg cursor-pointer"
+            >
+              Cargar partida guardada
+            </button>
+            <button
+              onClick={toggleScreens}
+              className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
+              <span>Cambiar pantalla [X] ({gameScreen === 'top' ? 'Arriba' : 'Abajo'})</span>
+            </button>
+            <button
+              onClick={toggleMute}
+              className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+              <span>{muted ? 'Activar audio' : 'Silenciar audio'}</span>
+            </button>
+            <button
+              onClick={onExitToMenu}
+              className="w-full py-2 px-3 bg-rose-950/70 hover:bg-rose-900 border border-rose-800/80 text-rose-200 text-xs font-semibold rounded-lg cursor-pointer"
+            >
+              Salir al menú principal
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Victory / Defeat Modal */}
       {winnerInfo && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">

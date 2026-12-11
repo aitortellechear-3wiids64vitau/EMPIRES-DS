@@ -46,8 +46,18 @@ endif
 ifneq ($(wildcard $(DEVKITPRO)/libfat),)
 LIBDIRS		+=	$(DEVKITPRO)/libfat
 endif
+ifneq ($(wildcard $(DEVKITPRO)/maxmod),)
+LIBDIRS		+=	$(DEVKITPRO)/maxmod
+endif
+ifneq ($(wildcard $(DEVKITPRO)/portlibs/nds),)
+LIBDIRS		+=	$(DEVKITPRO)/portlibs/nds
+endif
 
-LIBS		:=	-ldswifi9
+LIBS		:=	-ldswifi9 -lmm9
+ifneq ($(wildcard $(DEVKITPRO)/portlibs/nds/lib/libmad.a),)
+LIBS		+=	-lmad
+CFLAGS		+=	-DHAVE_LIBMAD
+endif
 ifneq ($(wildcard $(LIBNDS)/lib/libfat.a)$(wildcard $(DEVKITPRO)/libfat/lib/libfat.a),)
 LIBS		+=	-lfat
 endif

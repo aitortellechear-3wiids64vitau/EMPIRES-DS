@@ -23,6 +23,8 @@ jobs:
     container: devkitpro/devkitarm:latest
     steps:
       - uses: actions/checkout@v4
+      - name: Instalar libmad (MP3) para Nintendo DSi
+        run: dkp-pacman -Sy --noconfirm nds-libmad
       - name: Compilar empires-ds.nds
         run: |
           make -C dsi-homebrew -j$(nproc)
