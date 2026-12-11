@@ -11,80 +11,6 @@
 
 #define EMP_MAGIC 0x53444D45u // "EMDS"
 
-#define NIFI_QUEUE_SLOTS 8
-#define NIFI_MAX_PAYLOAD 1400
-#define NIFI_HDR_LEN 24
-
-typedef struct {
-    volatile uint16_t len;
-    uint8_t data[NIFI_MAX_PAYLOAD];
-} NifiSlot;
-
-static NifiSlot nifiRxQueue[NIFI_QUEUE_SLOTS];
-static volatile int nifiRxHead = 0;
-static volatile int nifiRxTail = 0;
-static uint16_t nifiTxSeq = 0;
-
-static void nifi_packet_handler(int packetID, int readlength) {
-    if (readlength <= NIFI_HDR_LEN || readlength > 1520) return;
-
-    static uint8_t rawBuf[1536] __attribute__((aligned(4)));
-    Wifi_RxRawReadPacket(packetID, readlength, (unsigned short *)rawBuf);
-
-    // Scan after minimum MAC/RX header offset for EMP_MAGIC ("EMDS" = 45 4D 44 53)
-    int limit = readlength - (int)sizeof(NetHeader);
-    if (limit > 56) limit = 56;
-    int foundOff = -1;
-    for (int off = 16; off <= limit; off++) {
-        if (rawBuf[off] == 0x45 && rawBuf[off + 1] == 0x4D &&
-            rawBuf[off + 2] == 0x44 && rawBuf[off + 3] == 0x53) {
-            foundOff = off;
-            break;
-        }
-    }
-    if (foundOff < 0) return;
-
-    int payloadLen = readlength - foundOff;
-    if (payloadLen < (int)sizeof(NetHeader) || payloadLen > NIFI_MAX_PAYLOAD) return;
-
-    int nextHead = (nifiRxHead + 1) % NIFI_QUEUE_SLOTS;
-    if (nextHead == nifiRxTail) return; // Drop if full
-
-    memcpy(nifiRxQueue[nifiRxHead].data, rawBuf + foundOff, (size_t)payloadLen);
-    nifiRxQueue[nifiRxHead].len = (uint16_t)payloadLen;
-    nifiRxHead = nextHead;
-}
-
-static void nifi_send_raw(const LanSession *lan, const void *buf, size_t len) {
-    if (len > NIFI_MAX_PAYLOAD) return;
-    static uint8_t txFrame[NIFI_HDR_LEN + NIFI_MAX_PAYLOAD + 4] __attribute__((aligned(4)));
-    memset(txFrame, 0, NIFI_HDR_LEN);
-
-    // IEEE 802.11 Data frame header (24 bytes)
-    txFrame[0] = 0x08;
-    txFrame[1] = 0x00;
-    // Broadcast destination + BSSID
-    memset(txFrame + 4, 0xFF, 6);
-    memset(txFrame + 16, 0xFF, 6);
-    // Source MAC (locally administered)
-    txFrame[10] = 0x02;
-    txFrame[11] = 'E';
-    txFrame[12] = 'M';
-    txFrame[13] = 'P';
-    txFrame[14] = 'D';
-    txFrame[15] = lan->isHost ? 0x01 : 0x02;
-
-    uint16_t seq = (uint16_t)((nifiTxSeq++) << 4);
-    txFrame[22] = (uint8_t)(seq & 0xFF);
-    txFrame[23] = (uint8_t)(seq >> 8);
-
-    memcpy(txFrame + NIFI_HDR_LEN, buf, len);
-    size_t total = NIFI_HDR_LEN + len;
-    if (total & 1) txFrame[total++] = 0;
-
-    Wifi_RawTxFrame((u16)total, 0x000A, (u16 *)txFrame);
-}
-
 typedef struct __attribute__((packed)) {
     uint16_t wood;
     uint16_t food;
@@ -161,10 +87,6 @@ static int open_lan_socket(void) {
 }
 
 static void send_pkt(const LanSession *lan, uint32_t ip, const void *buf, size_t len) {
-    if (lan->isNifi) {
-        nifi_send_raw(lan, buf, len);
-        return;
-    }
     if (lan->sock < 0) return;
     struct sockaddr_in dst;
     memset(&dst, 0, sizeof(dst));
@@ -175,15 +97,6 @@ static void send_pkt(const LanSession *lan, uint32_t ip, const void *buf, size_t
 }
 
 static ssize_t recv_pkt(const LanSession *lan, void *outBuf, size_t maxLen, struct sockaddr_in *outFrom) {
-    if (lan->isNifi) {
-        if (nifiRxTail == nifiRxHead) return -1;
-        uint16_t len = nifiRxQueue[nifiRxTail].len;
-        if (len > maxLen) len = (uint16_t)maxLen;
-        memcpy(outBuf, nifiRxQueue[nifiRxTail].data, len);
-        nifiRxTail = (nifiRxTail + 1) % NIFI_QUEUE_SLOTS;
-        if (outFrom) memset(outFrom, 0, sizeof(*outFrom));
-        return (ssize_t)len;
-    }
     if (lan->sock < 0) return -1;
     struct sockaddr_in tmpFrom;
     socklen_t flen = sizeof(tmpFrom);
@@ -199,17 +112,11 @@ void lan_init(LanSession *lan) {
 }
 
 void lan_close(LanSession *lan) {
-    if (lan->isNifi) {
-        Wifi_SetPromiscuousMode(0);
-        Wifi_RawSetPacketHandler(NULL);
-        lan->isNifi = 0;
-    }
+    lan->isNifi = 0;
     if (lan->sock >= 0) {
         close(lan->sock);
         lan->sock = -1;
     }
-    nifiRxHead = 0;
-    nifiRxTail = 0;
     lan->state = LAN_NONE;
     lan->peerFound = 0;
     lan->myIpStr[0] = '\0';
@@ -237,30 +144,13 @@ void lan_start_connect(LanSession *lan, uint8_t asHost, uint8_t myCiv) {
 }
 
 void lan_start_nifi(LanSession *lan, uint8_t asHost, uint8_t myCiv) {
+    (void)asHost;
     (void)myCiv;
     lan_close(lan);
-    lan->isHost = asHost;
-    lan->isNifi = 1;
-    lan->timer = 0;
-
-    if (!lan->wifiReady) {
-        if (!Wifi_InitDefault(INIT_ONLY)) {
-            lan->state = LAN_ERROR;
-            snprintf(lan->statusText, sizeof(lan->statusText), "ERROR RADIO LOCAL");
-            return;
-        }
-        lan->wifiReady = 1;
-    }
-
-    Wifi_SetPromiscuousMode(1);
-    Wifi_RawSetPacketHandler(nifi_packet_handler);
-    Wifi_SetChannel(10);
-    Wifi_EnableWifi();
-
-    snprintf(lan->myIpStr, sizeof(lan->myIpStr), "NIFI CH.10");
-    lan->state = asHost ? LAN_HOST_LOBBY : LAN_GUEST_SEARCH;
+    lan->isNifi = 0;
+    lan->state = LAN_ERROR;
     snprintf(lan->statusText, sizeof(lan->statusText),
-             asHost ? "NIFI: ESPERANDO OTRA DS..." : "NIFI: BUSCANDO HOST...");
+             "NIFI RAW NO DISPONIBLE EN DSWIFI");
 }
 
 void lan_guest_send_join(LanSession *lan, uint8_t myCiv) {
