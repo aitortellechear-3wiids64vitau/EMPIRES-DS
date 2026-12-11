@@ -6,57 +6,70 @@ ifeq ($(strip $(DEVKITARM)),)
 $(error "Please set DEVKITARM in your environment. export DEVKITARM=<path to>devkitARM")
 endif
 
-GAME_TITLE := Empires DS
-GAME_SUBTITLE1 := Isometric RTS 256x192
-GAME_SUBTITLE2 := DSi / DS Edition
+GAME_TITLE		:= Empires DS
+GAME_SUBTITLE1	:= Isometric RTS 256x192
+GAME_SUBTITLE2	:= DSi 16MB + LAN + SD
 
 include $(DEVKITARM)/ds_rules
 
 #---------------------------------------------------------------------------------
 # Target configuration
 #---------------------------------------------------------------------------------
-TARGET := empires-ds
-BUILD := build
-SOURCES := source
-INCLUDES := include
-DATA :=
+TARGET		:=	empires-ds
+BUILD		:=	build
+SOURCES		:=	source
+INCLUDES	:=	include
+DATA		:=
 
 #---------------------------------------------------------------------------------
 # Options for code generation
 #---------------------------------------------------------------------------------
-ARCH := -march=armv5te -mtune=arm946e-s
+ARCH		:=	-march=armv5te -mtune=arm946e-s
 
-CFLAGS := -g -Wall -O2 -ffunction-sections -fdata-sections $(ARCH) $(INCLUDE) -DARM9
-CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions
-ASFLAGS := -g $(ARCH)
+CFLAGS		:=	-g -Wall -O2 \
+				-ffunction-sections -fdata-sections \
+				$(ARCH) $(INCLUDE) -DARM9
 
-# ds_rules needs the GCC driver for -specs and linker-script handling.
-# Calling GNU ld directly rejects GCC's -specs option.
-export LD := $(CC)
-LDFLAGS := -specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
+ASFLAGS		:=	-g $(ARCH)
+LDFLAGS		:=	-specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS := -lnds9
-LIBDIRS := $(LIBNDS) $(PORTLIBS)
+LIBDIRS		:=	$(LIBNDS)
+ifneq ($(strip $(CALICO)),)
+LIBDIRS		+=	$(CALICO)
+endif
+ifneq ($(wildcard $(DEVKITPRO)/dswifi),)
+LIBDIRS		+=	$(DEVKITPRO)/dswifi
+endif
+ifneq ($(wildcard $(DEVKITPRO)/libfat),)
+LIBDIRS		+=	$(DEVKITPRO)/libfat
+endif
+
+LIBS		:=	-ldswifi9
+ifneq ($(wildcard $(LIBNDS)/lib/libfat.a)$(wildcard $(DEVKITPRO)/libfat/lib/libfat.a),)
+LIBS		+=	-lfat
+endif
+LIBS		+=	-lnds9
 
 #---------------------------------------------------------------------------------
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 #---------------------------------------------------------------------------------
 
-export OUTPUT := $(CURDIR)/$(TARGET)
-export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
-export DEPSDIR := $(CURDIR)/$(BUILD)
+export OUTPUT	:=	$(CURDIR)/$(TARGET)
+export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
+export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 
-CFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
-SFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
+CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
+SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 
-export OFILES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
+export OFILES	:=	$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
 
-export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
-                  $(foreach dir,$(LIBDIRS),-I$(dir)/include) \
-                  -I$(CURDIR)/$(BUILD)
+export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+					$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
+					-I$(CURDIR)/$(BUILD)
 
-export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
 .PHONY: all clean
 
@@ -74,11 +87,11 @@ clean:
 else
 #---------------------------------------------------------------------------------
 
-DEPENDS := $(OFILES:.o=.d)
+DEPENDS	:=	$(OFILES:.o=.d)
 
-$(OUTPUT).nds: $(OUTPUT).elf
+$(OUTPUT).nds	:	$(OUTPUT).elf
 
-$(OUTPUT).elf: $(OFILES)
+$(OUTPUT).elf	:	$(OFILES)
 
 -include $(DEPENDS)
 

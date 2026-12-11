@@ -3,16 +3,17 @@
 
 #include <nds.h>
 #include <stdint.h>
+#include "net.h"
 
 #define DS_W 256
 #define DS_H 192
-#define MAP_SIZE 56
+#define MAP_SIZE 64
 #define FP_SHIFT 8
 #define FP_ONE (1 << FP_SHIFT)
 
-#define MAX_UNITS 96
-#define MAX_BUILDINGS 48
-#define MAX_PROJ 32
+#define MAX_UNITS 176
+#define MAX_BUILDINGS 80
+#define MAX_PROJ 64
 
 #define ISO_TW 24
 #define ISO_TH 12
@@ -20,6 +21,7 @@
 typedef enum {
     TILE_GRASS = 0,
     TILE_DIRT,
+    TILE_SAND,
     TILE_WATER,
     TILE_FOREST,
     TILE_BERRY,
@@ -57,9 +59,15 @@ typedef enum {
 typedef enum {
     UNIT_VILLAGER = 0,
     UNIT_MILITIA,
+    UNIT_SPEARMAN,
     UNIT_ARCHER,
+    UNIT_SKIRMISHER,
     UNIT_KNIGHT,
     UNIT_UNIQUE,
+    UNIT_RAM,
+    UNIT_MANGONEL,
+    UNIT_FISHING,
+    UNIT_GALLEY,
     UNIT_TYPE_COUNT
 } UnitType;
 
@@ -69,8 +77,12 @@ typedef enum {
     BLD_BARRACKS,
     BLD_RANGE,
     BLD_STABLE,
+    BLD_BLACKSMITH,
+    BLD_SIEGE,
+    BLD_DOCK,
     BLD_CASTLE,
     BLD_TOWER,
+    BLD_WALL,
     BLD_TYPE_COUNT
 } BuildingType;
 
@@ -82,6 +94,15 @@ typedef enum {
     USTATE_BUILD,
     USTATE_ATTACK
 } UnitState;
+
+typedef enum {
+    MENU_OPT_SOLO_0 = 0,
+    MENU_OPT_SOLO_1,
+    MENU_OPT_SOLO_2,
+    MENU_OPT_LAN_HOST,
+    MENU_OPT_LAN_JOIN,
+    MENU_OPT_COUNT
+} MenuOption;
 
 typedef struct {
     const char *name;
@@ -104,6 +125,7 @@ typedef struct {
     int costWood;
     int costGold;
     int trainFrames;
+    uint8_t isNaval;
 } UnitStats;
 
 typedef struct {
@@ -115,6 +137,7 @@ typedef struct {
     int popBonus;
     int atk;
     int rangeFp;
+    uint8_t nearWater;
 } BuildingStats;
 
 typedef struct {
@@ -149,7 +172,7 @@ typedef struct {
     int16_t hp;
     int16_t maxHp;
     int16_t buildProg;
-    int16_t queueType; // -1 none, 0..UNIT_TYPE_COUNT-1 unit, 100 age up
+    int16_t queueType; // -1 none, 0..UNIT_TYPE_COUNT-1 unit, 100 age up, 101 atk upg, 102 arm upg
     int16_t queueTimer;
     int16_t atkCooldown;
 } Building;
@@ -157,6 +180,7 @@ typedef struct {
 typedef struct {
     uint8_t active;
     uint8_t owner;
+    uint8_t isStone;
     int32_t xFp;
     int32_t yFp;
     int32_t vxFp;
@@ -176,21 +200,28 @@ typedef struct {
     int pop;
     int popCap;
     int kills;
+    int atkUpgrade;
+    int armUpgrade;
     int aiTimer;
     int aiWave;
 } FactionState;
 
-typedef struct {
+typedef struct GameState {
     uint8_t inMenu;
     uint8_t paused;
     uint8_t gameOver;
     uint8_t playerWon;
     uint8_t gameOnBottom;
     uint8_t buildMenuOpen;
+    uint8_t buildPage;
     int8_t buildPlaceType; // -1 = none
     uint8_t touchActionMode; // 0=smart, 1=attack-move
     uint8_t rivalCount; // 0, 1, 2
+    uint8_t localFaction; // FACTION_PLAYER (solo/host) or FACTION_AI1 (LAN guest)
+    uint8_t isDsiHardware;
+    MenuOption menuOption;
     CivId menuCiv;
+    uint8_t selectHeldUsed;
 
     uint8_t tiles[MAP_SIZE][MAP_SIZE];
     uint16_t resLeft[MAP_SIZE][MAP_SIZE];
@@ -207,6 +238,10 @@ typedef struct {
     int cursorY;
     int32_t frameCount;
 
+    int32_t pingXFp;
+    int32_t pingYFp;
+    int16_t pingTimer;
+
     uint8_t dragging;
     int dragStartX;
     int dragStartY;
@@ -216,6 +251,9 @@ typedef struct {
     int selectedBuilding; // -1 none
     char statusMsg[40];
     int statusTimer;
+    char hoverMsg[28];
+
+    LanSession lan;
 } GameState;
 
 extern const CivDef CIV_DEFS[CIV_COUNT];
@@ -224,15 +262,14 @@ extern const BuildingStats BLD_STATS[BLD_TYPE_COUNT];
 
 void game_init_menu(GameState *g);
 void game_start_match(GameState *g);
-void game_update(GameState *g, u16 down, u16 held, touchPosition touch, uint8_t wasTouch);
+void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t seed);
+void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch);
 void game_tile_to_screen(const GameState *g, int32_t txFp, int32_t tyFp, int *sx, int *sy);
 void game_screen_to_tile(const GameState *g, int sx, int sy, int32_t *txFp, int32_t *tyFp);
 void game_center_on_tc(GameState *g);
 void game_select_idle_villager(GameState *g);
 void game_set_status(GameState *g, const char *msg);
-void game_issue_smart_command(GameState *g, int32_t txFp, int32_t tyFp, uint8_t forceAttack);
-void game_queue_unit(GameState *g, int bIdx, UnitType uType);
-void game_queue_age_up(GameState *g, int bIdx);
+void game_apply_remote_cmd(GameState *g, uint8_t faction, const NetCmdPacket *cmd);
 
 void render_game_screen(const GameState *g, u16 *fb);
 void render_hud_screen(const GameState *g, u16 *fb);

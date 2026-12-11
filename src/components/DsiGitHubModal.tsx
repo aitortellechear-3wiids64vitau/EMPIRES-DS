@@ -42,19 +42,27 @@ export const DsiGitHubModal: React.FC<DsiGitHubModalProps> = ({ onClose }) => {
         <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
           <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5 space-y-1.5">
             <h3 className="font-semibold text-amber-400">
-              Especificaciones listas para Nintendo DSi (16 MB RAM / 133 MHz ARM9)
+              Especificaciones Nintendo DSi (16 MB RAM / 134 MHz ARM9 + LAN + SD)
             </h3>
-            <p>• Resolución exacta 256×192 en ambas pantallas con intercambio Superior/Inferior.</p>
-            <p>• Control 100% sin L ni R: pantalla táctil + cruceta D-Pad + A/B/X/Y/START/SELECT.</p>
-            <p>• Mapa fijo de 56×56 casillas y pathfinding A* compatible con memoria estática en C/C++ (BlocksDS / devkitARM + libnds).</p>
-            <p>• Protocolo LAN por sockets (`server.ts` / WebSocket) listo para adaptar a `dswifi` en puerto local.</p>
+            <p>• Resolución exacta 256×192 con intercambio Superior/Inferior mediante <strong>X</strong> y 0 botones L/R.</p>
+            <p>• Aprovecha los 16 MB RAM de DSi (mapa 64×64, hasta 176 unidades, 80 edificios y caché de texturas SD).</p>
+            <p>• Multijugador LAN Wi-Fi integrado en la ROM mediante descubrimiento UDP (`dswifi9`, puerto 47777).</p>
+          </div>
+
+          <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5 space-y-1.5">
+            <h3 className="font-semibold text-emerald-400">
+              Texturas PNG en SD: <code className="text-emerald-300">SD:/EMPDS/textures/</code> (max 64×64, transp. Alpha o #FF00FF)
+            </h3>
+            <p><strong className="text-slate-200">Edificios (32×32 o 48×48):</strong> <code>cu.png</code>, <code>casa.png</code>, <code>cuartel.png</code>, <code>galeria.png</code>, <code>establo.png</code>, <code>herreria.png</code>, <code>taller.png</code>, <code>muelle.png</code>, <code>castillo.png</code>, <code>torre.png</code>, <code>muro.png</code></p>
+            <p><strong className="text-slate-200">Personajes (24×24 o 32×32):</strong> <code>aldeano.png</code>, <code>milicia.png</code>, <code>lancero.png</code>, <code>arquero.png</code>, <code>guerrillero.png</code>, <code>caballero.png</code>, <code>unica.png</code></p>
+            <p><strong className="text-slate-200">Vehículos y Barcos (32×32):</strong> <code>ariete.png</code>, <code>mangonel.png</code>, <code>pesquero.png</code>, <code>galera.png</code></p>
           </div>
 
           <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sky-400 flex items-center gap-1.5">
                 <GitBranch className="w-3.5 h-3.5" />
-                <span>Subir a GitHub (con CI incluido en .github/workflows/dsi-port.yml)</span>
+                <span>Subir a GitHub (compila empires-ds.nds en Actions)</span>
               </h3>
               <button
                 onClick={handleCopy}
@@ -68,7 +76,7 @@ export const DsiGitHubModal: React.FC<DsiGitHubModalProps> = ({ onClose }) => {
               {GIT_COMMANDS}
             </pre>
             <p className="text-slate-400">
-              El repositorio ya incluye el código C nativo en <code className="text-slate-200">dsi-homebrew/</code> y el workflow <code className="text-slate-200">.github/workflows/dsi-port.yml</code> activo con <code className="text-slate-200">devkitpro/devkitarm</code>, que compila y publica el archivo <code className="text-emerald-300">empires-ds.nds</code> en la pestaña <strong>Actions → Artifacts</strong> de GitHub.
+              El repositorio incluye <code className="text-slate-200">dsi-homebrew/</code>, <code className="text-slate-200">SD_TEXTURES_GUIDE.md</code> y <code className="text-slate-200">.github/workflows/dsi-port.yml</code>, que publica <code className="text-emerald-300">empires-ds.nds</code> en <strong>Actions → Artifacts</strong>.
             </p>
           </div>
         </div>
