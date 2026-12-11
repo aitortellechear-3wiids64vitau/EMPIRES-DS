@@ -197,7 +197,8 @@ void music_init(uint32_t seed) {
 
     mm_ds_system sys;
     memset(&sys, 0, sizeof(sys));
-    sys.fifo_channel = FIFO_MAXMOD;
+    /* Maxmod uses a libnds user FIFO channel on this target. */
+    sys.fifo_channel = FIFO_USER_01;
     mmInit(&sys);
 
     mm_stream st;
