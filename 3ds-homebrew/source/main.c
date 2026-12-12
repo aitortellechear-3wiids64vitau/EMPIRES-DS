@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
 
-    gfxInit(GSP_BGR565_OES, GSP_BGR565_OES, false);
+    gfxInit(GSP_RGB565_OES, GSP_RGB565_OES, false);
     gfxSetDoubleBuffering(GFX_TOP, true);
     gfxSetDoubleBuffering(GFX_BOTTOM, true);
 
