@@ -1,0 +1,296 @@
+#ifndef EMPIRES_GAME_H
+#define EMPIRES_GAME_H
+
+#include "platform.h"
+#include "net.h"
+
+#define MAP_SIZE 64
+#define FP_SHIFT 8
+#define FP_ONE (1 << FP_SHIFT)
+
+#define MAX_UNITS 176
+#define MAX_BUILDINGS 80
+#define MAX_PROJ 64
+
+#define ISO_TW 24
+#define ISO_TH 12
+
+typedef enum {
+    TILE_GRASS = 0,
+    TILE_DIRT,
+    TILE_SAND,
+    TILE_WATER,
+    TILE_FOREST,
+    TILE_BERRY,
+    TILE_GOLD,
+    TILE_STONE,
+    TILE_SNOW,
+    TILE_ROCK
+} TileType;
+
+typedef enum {
+    MAP_PLAINS = 0,
+    MAP_ISLANDS,
+    MAP_PASS,
+    MAP_SNOW,
+    MAP_COUNT
+} MapType;
+
+typedef enum {
+    FACTION_PLAYER = 0,
+    FACTION_AI1 = 1,
+    FACTION_AI2 = 2
+} FactionId;
+
+typedef enum {
+    CIV_BURGUNDIANS = 0,
+    CIV_FRANKS,
+    CIV_EGYPTIANS,
+    CIV_MAYANS,
+    CIV_TURKS,
+    CIV_JAPANESE,
+    CIV_TEUTONS,
+    CIV_PORTUGUESE,
+    CIV_ITALIANS,
+    CIV_RUS,
+    CIV_COUNT
+} CivId;
+
+typedef enum {
+    AGE_DARK = 0,
+    AGE_FEUDAL = 1,
+    AGE_CASTLE = 2,
+    AGE_IMPERIAL = 3
+} AgeId;
+
+typedef enum {
+    UNIT_VILLAGER = 0,
+    UNIT_MILITIA,
+    UNIT_SPEARMAN,
+    UNIT_ARCHER,
+    UNIT_SKIRMISHER,
+    UNIT_SCOUT,
+    UNIT_KNIGHT,
+    UNIT_UNIQUE,
+    UNIT_RAM,
+    UNIT_MANGONEL,
+    UNIT_FISHING,
+    UNIT_GALLEY,
+    UNIT_TYPE_COUNT
+} UnitType;
+
+typedef enum {
+    BLD_TC = 0,
+    BLD_HOUSE,
+    BLD_BARRACKS,
+    BLD_RANGE,
+    BLD_STABLE,
+    BLD_BLACKSMITH,
+    BLD_SIEGE,
+    BLD_DOCK,
+    BLD_CASTLE,
+    BLD_TOWER,
+    BLD_WALL,
+    BLD_TYPE_COUNT
+} BuildingType;
+
+typedef enum {
+    USTATE_IDLE = 0,
+    USTATE_MOVE,
+    USTATE_GATHER,
+    USTATE_RETURN,
+    USTATE_BUILD,
+    USTATE_ATTACK
+} UnitState;
+
+typedef enum {
+    MENU_OPT_SOLO_0 = 0,
+    MENU_OPT_SOLO_1,
+    MENU_OPT_SOLO_2,
+    MENU_OPT_LOAD_SD,
+    MENU_OPT_LAN_HOST,
+    MENU_OPT_LAN_JOIN,
+    MENU_OPT_COUNT
+} MenuOption;
+
+typedef struct {
+    const char *name;
+    const char *uniqueName;
+    const char *bonusShort;
+    int gatherBonusPct;
+    int cavHpPct;
+    int archDiscountPct;
+    int buildSpeedPct;
+    int goldDiscountPct;
+} CivDef;
+
+typedef struct {
+    const char *name;
+    int maxHp;
+    int atk;
+    int rangeFp;
+    int speedFp;
+    int costFood;
+    int costWood;
+    int costGold;
+    int trainFrames;
+    uint8_t isNaval;
+} UnitStats;
+
+typedef struct {
+    const char *name;
+    int maxHp;
+    int size;
+    int costWood;
+    int costStone;
+    int popBonus;
+    int atk;
+    int rangeFp;
+    uint8_t nearWater;
+} BuildingStats;
+
+typedef struct {
+    uint8_t active;
+    uint8_t owner;
+    uint8_t type;
+    uint8_t state;
+    uint8_t selected;
+    uint8_t carryType;
+    uint8_t facingLeft;
+    int16_t carryAmt;
+    int32_t xFp;
+    int32_t yFp;
+    int32_t targetXFp;
+    int32_t targetYFp;
+    int16_t targetTx;
+    int16_t targetTy;
+    int16_t targetEntity;
+    int16_t hp;
+    int16_t maxHp;
+    int16_t cooldown;
+    int16_t animTick;
+} Unit;
+
+typedef struct {
+    uint8_t active;
+    uint8_t owner;
+    uint8_t type;
+    uint8_t built;
+    uint8_t selected;
+    int16_t tx;
+    int16_t ty;
+    int16_t hp;
+    int16_t maxHp;
+    int16_t buildProg;
+    int16_t queueType;
+    int16_t queueTimer;
+    int16_t atkCooldown;
+} Building;
+
+typedef struct {
+    uint8_t active;
+    uint8_t owner;
+    uint8_t isStone;
+    int32_t xFp;
+    int32_t yFp;
+    int32_t vxFp;
+    int32_t vyFp;
+    int16_t life;
+    int16_t dmg;
+    int16_t targetUnit;
+} Projectile;
+
+typedef struct {
+    CivId civ;
+    AgeId age;
+    int wood;
+    int food;
+    int gold;
+    int stone;
+    int pop;
+    int popCap;
+    int kills;
+    int atkUpgrade;
+    int armUpgrade;
+    int aiTimer;
+    int aiWave;
+} FactionState;
+
+typedef struct GameState {
+    uint8_t inMenu;
+    uint8_t paused;
+    uint8_t gameOver;
+    uint8_t playerWon;
+    uint8_t buildMenuOpen;
+    uint8_t buildPage;
+    int8_t buildPlaceType;
+    uint8_t touchActionMode;
+    uint8_t rivalCount;
+    uint8_t localFaction;
+    MenuOption menuOption;
+    CivId menuCiv;
+    MapType menuMap;
+    uint8_t selectHeldUsed;
+    uint8_t pauseSel;
+    uint8_t hasSaveFile;
+    uint16_t attackSfxCd;
+    int32_t lastAFrame;
+
+    uint8_t tiles[MAP_SIZE][MAP_SIZE];
+    uint16_t resLeft[MAP_SIZE][MAP_SIZE];
+    uint8_t fog[MAP_SIZE][MAP_SIZE];
+
+    FactionState factions[3];
+    Unit units[MAX_UNITS];
+    Building buildings[MAX_BUILDINGS];
+    Projectile proj[MAX_PROJ];
+
+    int camX;
+    int camY;
+    int cursorX;
+    int cursorY;
+    int32_t frameCount;
+
+    int32_t pingXFp;
+    int32_t pingYFp;
+    int16_t pingTimer;
+
+    uint8_t dragging;
+    uint8_t draggingMinimap;
+    int dragStartX;
+    int dragStartY;
+    int dragCurX;
+    int dragCurY;
+
+    int selectedBuilding;
+    char statusMsg[40];
+    int statusTimer;
+    char hoverMsg[28];
+
+    LanSession lan;
+} GameState;
+
+extern const CivDef CIV_DEFS[CIV_COUNT];
+extern const UnitStats UNIT_STATS[UNIT_TYPE_COUNT];
+extern const BuildingStats BLD_STATS[BLD_TYPE_COUNT];
+
+void game_init_menu(GameState *g);
+void game_start_match(GameState *g);
+void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t seed);
+void game_start_match_full(GameState *g, CivId p1Civ, CivId p2Civ, MapType mapType, uint32_t seed);
+void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, VitaSticks sticks);
+void game_tile_to_screen(const GameState *g, int32_t txFp, int32_t tyFp, int *sx, int *sy);
+void game_screen_to_tile(const GameState *g, int sx, int sy, int32_t *txFp, int32_t *tyFp);
+void game_center_on_tc(GameState *g);
+void game_select_idle_villager(GameState *g);
+void game_set_status(GameState *g, const char *msg);
+void game_apply_remote_cmd(GameState *g, uint8_t faction, const NetCmdPacket *cmd);
+uint8_t game_can_place_building(const GameState *g, BuildingType bt, int tx, int ty);
+uint8_t game_check_save_exists(void);
+uint8_t game_save_sd(GameState *g);
+uint8_t game_load_sd(GameState *g);
+
+void render_vita_frame(const GameState *g, u32 *fb);
+void render_invalidate_minimap(void);
+
+#endif

@@ -11,6 +11,9 @@
 
 #define EMP_MAGIC 0x53444D45u // "EMDS"
 
+static uint32_t gMyIpNet = 0;
+static uint32_t gMyMaskNet = 0;
+
 typedef struct __attribute__((packed)) {
     uint16_t wood;
     uint16_t food;
@@ -63,6 +66,11 @@ typedef struct __attribute__((packed)) {
     uint16_t pad;
     NetUnitSnap units[UNITS_PER_CHUNK];
 } NetUnitChunkPacket;
+
+typedef char emp_chk_hdr[(sizeof(NetHeader) == 12) ? 1 : -1];
+typedef char emp_chk_cmd[(sizeof(NetCmdPacket) == 40) ? 1 : -1];
+typedef char emp_chk_ws[(sizeof(NetWorldSyncPacket) == 844) ? 1 : -1];
+typedef char emp_chk_uc[(sizeof(NetUnitChunkPacket) == 896) ? 1 : -1];
 
 static int open_lan_socket(void) {
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -194,6 +202,8 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
         if (st == ASSOCSTATUS_ASSOCIATED) {
             struct in_addr gw, mask, d1, d2;
             struct in_addr ip = Wifi_GetIPInfo(&gw, &mask, &d1, &d2);
+            gMyIpNet = ip.s_addr;
+            gMyMaskNet = mask.s_addr;
             snprintf(lan->myIpStr, sizeof(lan->myIpStr), "%s", inet_ntoa(ip));
             lan->sock = open_lan_socket();
             if (lan->sock < 0) {
@@ -203,7 +213,7 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
             }
             lan->state = lan->isHost ? LAN_HOST_LOBBY : LAN_GUEST_SEARCH;
             snprintf(lan->statusText, sizeof(lan->statusText),
-                     lan->isHost ? "ESPERANDO RIVAL DS..." : "BUSCANDO PARTIDA LAN...");
+                     lan->isHost ? "ESPERANDO RIVAL (DS/3DS/VITA)..." : "BUSCANDO PARTIDA LAN...");
         } else if (st == ASSOCSTATUS_CANNOTCONNECT) {
             lan->state = LAN_ERROR;
             snprintf(lan->statusText, sizeof(lan->statusText), "SIN WIFI (CONFIGURA WFC)");
@@ -221,6 +231,10 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
         hello.type = 1;
         hello.civ = myCiv;
         send_pkt(lan, htonl(INADDR_BROADCAST), &hello, sizeof(hello));
+        if (gMyIpNet != 0 && gMyMaskNet != 0) {
+            uint32_t subBcast = (gMyIpNet & gMyMaskNet) | (~gMyMaskNet);
+            send_pkt(lan, subBcast, &hello, sizeof(hello));
+        }
     }
 
     static uint8_t rxBuf[1500] __attribute__((aligned(4)));
