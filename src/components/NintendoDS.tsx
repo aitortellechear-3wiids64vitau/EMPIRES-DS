@@ -421,7 +421,7 @@ export const NintendoDS: React.FC<NintendoDSProps> = ({
       if (keys.has('arrowup') || keys.has('w')) ky -= 1;
       if (keys.has('arrowdown') || keys.has('s')) ky += 1;
       if (kx !== 0 || ky !== 0) {
-        const camSpd = 12 * rawDt;
+        const camSpd = 20 * rawDt;
         panCameraIso(kx * camSpd, ky * camSpd);
       }
 

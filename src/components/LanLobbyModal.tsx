@@ -135,6 +135,7 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
                     <option value="continental">Continental</option>
                     <option value="islands">Islas y Costa</option>
                     <option value="mountain_pass">Paso Montaña</option>
+                    <option value="snow">Tundra Nevada</option>
                   </select>
                 </div>
                 <div>

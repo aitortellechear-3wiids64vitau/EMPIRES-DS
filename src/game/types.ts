@@ -17,11 +17,11 @@ export type CivId =
 
 export type Difficulty = 'easy' | 'normal' | 'hard' | 'extreme';
 
-export type MapType = 'continental' | 'islands' | 'mountain_pass';
+export type MapType = 'continental' | 'islands' | 'mountain_pass' | 'snow';
 
 export type TreatyDuration = 0 | 120 | 600 | 1800 | 3600;
 
-export type TerrainType = 'grass' | 'dirt' | 'sand' | 'water' | 'shallow' | 'rock';
+export type TerrainType = 'grass' | 'dirt' | 'sand' | 'snow' | 'water' | 'shallow' | 'rock';
 
 export type ResourceNodeType = 'tree' | 'berry' | 'gold' | 'stone' | 'fish' | 'deer' | 'sheep';
 

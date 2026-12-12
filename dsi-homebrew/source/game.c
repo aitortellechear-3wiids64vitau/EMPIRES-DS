@@ -244,9 +244,26 @@ void game_select_idle_villager(GameState *g) {
     game_set_status(g, "SIN ALDEANOS INACTIVOS");
 }
 
+static void clamp_camera(GameState *g) {
+    if (g->camX < -780) g->camX = -780;
+    if (g->camX > 780)  g->camX = 780;
+    if (g->camY < -20)  g->camY = -20;
+    if (g->camY > 790)  g->camY = 790;
+}
+
+static void notify_under_attack(GameState *g) {
+    if (g->attackSfxCd == 0) {
+        music_play_sfx(SFX_ATTACK);
+        g->attackSfxCd = 180;
+        game_set_status(g, "!TE ATACAN!");
+    }
+}
+
 void game_init_menu(GameState *g) {
     uint8_t isDsi = g->isDsiHardware;
     uint8_t onBot = g->gameOnBottom;
+    MapType savedMap = g->menuMap < MAP_COUNT ? g->menuMap : MAP_PLAINS;
+    CivId savedCiv = g->menuCiv < CIV_COUNT ? g->menuCiv : CIV_FRANKS;
     LanSession savedLan = g->lan;
     memset(g, 0, sizeof(GameState));
     g->isDsiHardware = isDsi;
@@ -255,7 +272,8 @@ void game_init_menu(GameState *g) {
     g->inMenu = 1;
     g->rivalCount = 1;
     g->menuOption = MENU_OPT_SOLO_1;
-    g->menuCiv = CIV_FRANKS;
+    g->menuCiv = savedCiv;
+    g->menuMap = savedMap;
     g->buildPlaceType = -1;
     g->selectedBuilding = -1;
     g->cursorX = DS_W / 2;
@@ -287,12 +305,26 @@ static void setup_base(GameState *g, uint8_t owner, CivId civ, int bx, int by) {
     }
 }
 
-void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t seed) {
+static void clear_base_zone(GameState *g, int bx, int by, uint8_t groundTile) {
+    for (int dy = -6; dy <= 6; dy++) {
+        for (int dx = -6; dx <= 6; dx++) {
+            int x = bx + dx;
+            int y = by + dy;
+            if (x > 1 && y > 1 && x < MAP_SIZE - 2 && y < MAP_SIZE - 2) {
+                g->tiles[y][x] = groundTile;
+                g->resLeft[y][x] = 0;
+            }
+        }
+    }
+}
+
+void game_start_match_full(GameState *g, CivId p1Civ, CivId p2Civ, MapType mapType, uint32_t seed) {
     uint8_t rivals = g->rivalCount;
     uint8_t onBot = g->gameOnBottom;
     uint8_t localFac = g->localFaction;
     uint8_t isDsi = g->isDsiHardware;
     CivId chosen = g->menuCiv;
+    MapType mtype = (mapType < MAP_COUNT) ? mapType : MAP_PLAINS;
     LanSession savedLan = g->lan;
 
     memset(g, 0, sizeof(GameState));
@@ -302,6 +334,7 @@ void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t se
     g->localFaction = localFac;
     g->isDsiHardware = isDsi;
     g->menuCiv = chosen;
+    g->menuMap = mtype;
     g->lan = savedLan;
     g->buildPlaceType = -1;
     g->selectedBuilding = -1;
@@ -309,61 +342,128 @@ void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t se
     g->cursorY = DS_H / 2;
 
     rngState = seed;
+    uint8_t baseTile = (mtype == MAP_SNOW) ? TILE_SNOW : TILE_GRASS;
 
     for (int y = 0; y < MAP_SIZE; y++) {
         for (int x = 0; x < MAP_SIZE; x++) {
-            g->tiles[y][x] = TILE_GRASS;
+            g->tiles[y][x] = baseTile;
             uint32_t r = nextRand() % 100;
+            int sum = x + y;
+            int diff = x - y;
+
             if (x <= 1 || y <= 1 || x >= MAP_SIZE - 2 || y >= MAP_SIZE - 2) {
                 g->tiles[y][x] = TILE_WATER;
-            } else if (x > 26 && x < 38 && y > 26 && y < 38) {
-                g->tiles[y][x] = TILE_WATER;
-            } else if (r < 13) {
-                g->tiles[y][x] = TILE_FOREST;
-                g->resLeft[y][x] = 150;
-            } else if (r < 15) {
-                g->tiles[y][x] = TILE_GOLD;
-                g->resLeft[y][x] = 600;
-            } else if (r < 17) {
-                g->tiles[y][x] = TILE_STONE;
-                g->resLeft[y][x] = 450;
-            } else if (r < 19) {
-                g->tiles[y][x] = TILE_BERRY;
-                g->resLeft[y][x] = 200;
-            }
-        }
-    }
-
-    // Add sandy shoreline bordering water
-    for (int y = 2; y < MAP_SIZE - 2; y++) {
-        for (int x = 2; x < MAP_SIZE - 2; x++) {
-            if (g->tiles[y][x] == TILE_GRASS) {
-                if (g->tiles[y - 1][x] == TILE_WATER || g->tiles[y + 1][x] == TILE_WATER ||
-                    g->tiles[y][x - 1] == TILE_WATER || g->tiles[y][x + 1] == TILE_WATER) {
-                    g->tiles[y][x] = TILE_SAND;
+            } else if (mtype == MAP_ISLANDS) {
+                int inChannel = (sum >= 55 && sum <= 71);
+                int cross1 = absI(diff - 16) <= 2;
+                int cross2 = absI(diff + 16) <= 2;
+                if (x <= 3 || y <= 3 || x >= MAP_SIZE - 4 || y >= MAP_SIZE - 4) {
+                    g->tiles[y][x] = TILE_WATER;
+                } else if (inChannel && !cross1 && !cross2) {
+                    g->tiles[y][x] = TILE_WATER;
+                } else if (inChannel && (cross1 || cross2)) {
+                    g->tiles[y][x] = TILE_DIRT;
+                } else if (r < 12) {
+                    g->tiles[y][x] = TILE_FOREST; g->resLeft[y][x] = 150;
+                } else if (r < 14) {
+                    g->tiles[y][x] = TILE_GOLD;   g->resLeft[y][x] = 600;
+                } else if (r < 16) {
+                    g->tiles[y][x] = TILE_STONE;  g->resLeft[y][x] = 450;
+                } else if (r < 18) {
+                    g->tiles[y][x] = TILE_BERRY;  g->resLeft[y][x] = 200;
+                }
+            } else if (mtype == MAP_PASS) {
+                int onRidge = (sum >= 59 && sum <= 65);
+                int pass1 = absI(diff) <= 3;
+                int pass2 = (absI(diff - 22) <= 2 || absI(diff + 22) <= 2);
+                if (onRidge && !pass1 && !pass2) {
+                    g->tiles[y][x] = TILE_ROCK;
+                } else if ((x <= 6 && y >= MAP_SIZE - 11) || (y <= 6 && x >= MAP_SIZE - 11)) {
+                    g->tiles[y][x] = TILE_WATER;
+                } else if (r < 13) {
+                    g->tiles[y][x] = TILE_FOREST; g->resLeft[y][x] = 150;
+                } else if (r < 15) {
+                    g->tiles[y][x] = TILE_GOLD;   g->resLeft[y][x] = 600;
+                } else if (r < 18) {
+                    g->tiles[y][x] = TILE_STONE;  g->resLeft[y][x] = 480;
+                } else if (r < 20) {
+                    g->tiles[y][x] = TILE_BERRY;  g->resLeft[y][x] = 200;
+                }
+            } else if (mtype == MAP_SNOW) {
+                int dx1 = x - 14, dy1 = y - 14;
+                int dx2 = x - 50, dy2 = y - 50;
+                int dxc = x - 32, dyc = y - 32;
+                if (dxc * dxc + dyc * dyc <= 30 || dx1 * dx1 + dy1 * dy1 <= 20 || dx2 * dx2 + dy2 * dy2 <= 20) {
+                    g->tiles[y][x] = TILE_WATER;
+                } else if (r < 14) {
+                    g->tiles[y][x] = TILE_FOREST; g->resLeft[y][x] = 150;
+                } else if (r < 16) {
+                    g->tiles[y][x] = TILE_GOLD;   g->resLeft[y][x] = 600;
+                } else if (r < 19) {
+                    g->tiles[y][x] = TILE_STONE;  g->resLeft[y][x] = 480;
+                } else if (r < 21) {
+                    g->tiles[y][x] = TILE_BERRY;  g->resLeft[y][x] = 200;
+                } else if (r < 26) {
+                    g->tiles[y][x] = TILE_ROCK;
+                }
+            } else {
+                // MAP_PLAINS
+                if (x > 26 && x < 38 && y > 26 && y < 38) {
+                    g->tiles[y][x] = TILE_WATER;
+                } else if (r < 13) {
+                    g->tiles[y][x] = TILE_FOREST; g->resLeft[y][x] = 150;
+                } else if (r < 15) {
+                    g->tiles[y][x] = TILE_GOLD;   g->resLeft[y][x] = 600;
+                } else if (r < 17) {
+                    g->tiles[y][x] = TILE_STONE;  g->resLeft[y][x] = 450;
+                } else if (r < 19) {
+                    g->tiles[y][x] = TILE_BERRY;  g->resLeft[y][x] = 200;
                 }
             }
         }
     }
 
+    // Add sandy shoreline bordering water (non-snow maps)
+    if (mtype != MAP_SNOW) {
+        for (int y = 2; y < MAP_SIZE - 2; y++) {
+            for (int x = 2; x < MAP_SIZE - 2; x++) {
+                if (g->tiles[y][x] == TILE_GRASS) {
+                    if (g->tiles[y - 1][x] == TILE_WATER || g->tiles[y + 1][x] == TILE_WATER ||
+                        g->tiles[y][x - 1] == TILE_WATER || g->tiles[y][x + 1] == TILE_WATER) {
+                        g->tiles[y][x] = TILE_SAND;
+                    }
+                }
+            }
+        }
+    }
+
+    clear_base_zone(g, 10, 50, baseTile);
     setup_base(g, FACTION_PLAYER, p1Civ, 10, 50);
     if (rivals >= 1) {
+        clear_base_zone(g, 50, 10, baseTile);
         setup_base(g, FACTION_AI1, p2Civ, 50, 10);
     }
     if (rivals >= 2) {
+        clear_base_zone(g, 50, 50, baseTile);
         setup_base(g, FACTION_AI2, (CivId)((p1Civ + 6) % CIV_COUNT), 50, 50);
     }
 
     render_invalidate_minimap();
     update_fog_and_pop(g);
     game_center_on_tc(g);
-    game_set_status(g, g->lan.state == LAN_PLAYING ? "LAN CONECTADO!" : "A CONQUISTAR!");
+    clamp_camera(g);
+    game_set_status(g, g->lan.state == LAN_PLAYING ? "LAN CONECTADO!" :
+                       (mtype == MAP_SNOW ? "MAPA: NIEVE!" : "A CONQUISTAR!"));
+}
+
+void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t seed) {
+    game_start_match_full(g, p1Civ, p2Civ, g->menuMap, seed);
 }
 
 void game_start_match(GameState *g) {
     g->localFaction = FACTION_PLAYER;
     CivId p2 = (CivId)((g->menuCiv + 3) % CIV_COUNT);
-    game_start_match_seeded(g, g->menuCiv, p2, 0x2468ACE1u + (uint32_t)g->menuCiv * 97u);
+    game_start_match_full(g, g->menuCiv, p2, g->menuMap, 0x2468ACE1u + (uint32_t)g->menuCiv * 97u);
 }
 
 static int find_nearest_tc(const GameState *g, uint8_t owner, int32_t xFp, int32_t yFp) {
@@ -519,6 +619,7 @@ static void issue_order_for(GameState *g, uint8_t actor, int32_t txFp, int32_t t
         g->pingXFp = txFp;
         g->pingYFp = tyFp;
         g->pingTimer = 28;
+        music_play_sfx(SFX_ORDER);
         game_set_status(g, enemyUnit >= 0 ? "ATACANDO!" : (isRes ? "RECOLECTANDO" : "EN MARCHA"));
     }
 }
@@ -536,7 +637,8 @@ uint8_t game_can_place_building(const GameState *g, BuildingType bt, int tx, int
             if (g->fog[cy][cx] == 0) return 0;
             uint8_t t = g->tiles[cy][cx];
             if (t == TILE_WATER) hasWater = 1;
-            else if (!BLD_STATS[bt].nearWater && t != TILE_GRASS && t != TILE_DIRT && t != TILE_SAND) {
+            else if (!BLD_STATS[bt].nearWater &&
+                     t != TILE_GRASS && t != TILE_DIRT && t != TILE_SAND && t != TILE_SNOW) {
                 return 0;
             }
         }
@@ -625,6 +727,7 @@ static void dispatch_order_local(GameState *g, int32_t txFp, int32_t tyFp, uint8
         cmd.tyFp = tyFp;
         memcpy(cmd.unitIdx, list, (size_t)cnt);
         lan_send_cmd(&g->lan, &cmd);
+        music_play_sfx(SFX_ORDER);
         g->pingXFp = txFp;
         g->pingYFp = tyFp;
         g->pingTimer = 28;
@@ -726,6 +829,8 @@ static void update_hover_label(GameState *g) {
         else if (t == TILE_GOLD) snprintf(g->hoverMsg, sizeof(g->hoverMsg), "ORO");
         else if (t == TILE_STONE) snprintf(g->hoverMsg, sizeof(g->hoverMsg), "PIEDRA");
         else if (t == TILE_WATER) snprintf(g->hoverMsg, sizeof(g->hoverMsg), "AGUA");
+        else if (t == TILE_ROCK)  snprintf(g->hoverMsg, sizeof(g->hoverMsg), "ROCA");
+        else if (t == TILE_SNOW)  snprintf(g->hoverMsg, sizeof(g->hoverMsg), "NIEVE");
     }
 }
 
@@ -772,7 +877,8 @@ static void step_ai(GameState *g, uint8_t owner) {
     if (f->pop >= f->popCap - 1 && f->wood >= 25) {
         int hx = g->buildings[tcIdx].tx + (int)(nextRand() % 7) - 3;
         int hy = g->buildings[tcIdx].ty + (int)(nextRand() % 7) - 3;
-        if (hx > 2 && hy > 2 && hx < MAP_SIZE - 3 && hy < MAP_SIZE - 3 && g->tiles[hy][hx] == TILE_GRASS) {
+        if (hx > 2 && hy > 2 && hx < MAP_SIZE - 3 && hy < MAP_SIZE - 3 &&
+            (g->tiles[hy][hx] == TILE_GRASS || g->tiles[hy][hx] == TILE_SNOW)) {
             f->wood -= 25;
             spawn_building(g, owner, BLD_HOUSE, hx, hy, 1);
         }
@@ -826,6 +932,7 @@ typedef struct {
     uint8_t localFaction;
     CivId menuCiv;
     uint8_t touchActionMode;
+    uint8_t mapType;
     int camX;
     int camY;
     int32_t frameCount;
@@ -911,6 +1018,7 @@ uint8_t game_save_sd(GameState *g) {
     sv->localFaction = g->localFaction;
     sv->menuCiv = g->menuCiv;
     sv->touchActionMode = g->touchActionMode;
+    sv->mapType = (uint8_t)g->menuMap;
     sv->camX = g->camX;
     sv->camY = g->camY;
     sv->frameCount = g->frameCount;
@@ -999,6 +1107,7 @@ uint8_t game_load_sd(GameState *g) {
     g->rivalCount = sv->rivalCount <= 2 ? sv->rivalCount : 1;
     g->localFaction = sv->localFaction < 3 ? sv->localFaction : FACTION_PLAYER;
     g->menuCiv = (CivId)((int)sv->menuCiv % CIV_COUNT);
+    g->menuMap = (MapType)((int)sv->mapType % MAP_COUNT);
     g->touchActionMode = sv->touchActionMode ? 1 : 0;
     g->camX = sv->camX;
     g->camY = sv->camY;
@@ -1064,6 +1173,7 @@ static void execute_pause_action(GameState *g, uint8_t opt) {
 void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) {
     if (g->statusTimer > 0) g->statusTimer--;
     if (g->pingTimer > 0) g->pingTimer--;
+    if (g->attackSfxCd > 0) g->attackSfxCd--;
     g->frameCount++;
 
     if (g->inMenu) {
@@ -1082,8 +1192,9 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
                 uint32_t seed = 0x2468ACE1u + (uint32_t)g->frameCount;
                 g->localFaction = FACTION_PLAYER;
                 g->rivalCount = 1;
-                lan_host_send_start(&g->lan, (uint8_t)g->menuCiv, g->lan.peerCiv, seed);
-                game_start_match_seeded(g, g->menuCiv, (CivId)g->lan.peerCiv, seed);
+                uint8_t packedExtra = (uint8_t)((g->lan.peerCiv & 0x0Fu) | (((uint8_t)g->menuMap & 0x0Fu) << 4));
+                lan_host_send_start(&g->lan, (uint8_t)g->menuCiv, packedExtra, seed);
+                game_start_match_full(g, g->menuCiv, (CivId)g->lan.peerCiv, g->menuMap, seed);
             }
             return;
         }
@@ -1092,10 +1203,26 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
         if (down & KEY_RIGHT) g->menuCiv = (CivId)((g->menuCiv + 1) % CIV_COUNT);
         if (down & KEY_UP)    g->menuOption = (MenuOption)((g->menuOption + MENU_OPT_COUNT - 1) % MENU_OPT_COUNT);
         if (down & KEY_DOWN)  g->menuOption = (MenuOption)((g->menuOption + 1) % MENU_OPT_COUNT);
+        if (down & KEY_Y)     g->menuMap = (MapType)((g->menuMap + 1) % MAP_COUNT);
 
         uint8_t startPressed = (down & (KEY_START | KEY_A)) ? 1 : 0;
-        if ((down & KEY_TOUCH) && touch.py >= 145 && touch.py <= 182 && touch.px >= 68 && touch.px <= 188) {
-            startPressed = 1;
+        if (down & KEY_TOUCH) {
+            // Bottom menu touch buttons matching render_menu_bottom
+            if (touch.py >= 106 && touch.py <= 126) {
+                if (touch.px >= 12 && touch.px <= 46) g->menuCiv = (CivId)((g->menuCiv + CIV_COUNT - 1) % CIV_COUNT);
+                else if (touch.px >= 210 && touch.px <= 244) g->menuCiv = (CivId)((g->menuCiv + 1) % CIV_COUNT);
+            } else if (touch.py >= 130 && touch.py <= 150) {
+                if (touch.px >= 12 && touch.px <= 46) g->menuMap = (MapType)((g->menuMap + MAP_COUNT - 1) % MAP_COUNT);
+                else if (touch.px >= 210 && touch.px <= 244) g->menuMap = (MapType)((g->menuMap + 1) % MAP_COUNT);
+                else if (touch.px > 46 && touch.px < 210) g->menuMap = (MapType)((g->menuMap + 1) % MAP_COUNT);
+            } else if (touch.py >= 156 && touch.py <= 184) {
+                if (touch.px >= 12 && touch.px <= 112) {
+                    g->gameOnBottom = !g->gameOnBottom;
+                    if (g->gameOnBottom) lcdMainOnBottom(); else lcdMainOnTop();
+                } else if (touch.px >= 120 && touch.px <= 244) {
+                    startPressed = 1;
+                }
+            }
         }
         if (startPressed) {
             if (g->menuOption <= MENU_OPT_SOLO_2) {
@@ -1169,8 +1296,8 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
     }
 
     // D-Pad: SELECT+D-Pad pans fast; otherwise Top-Screen moves cursor with edge-pan, Bottom-Screen pans camera
-    int panSpeed = 5;
-    int curSpeed = 3;
+    int panSpeed = 10;
+    int curSpeed = 4;
     if ((held & KEY_SELECT) || g->gameOnBottom) {
         if (held & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) {
             if (held & KEY_SELECT) g->selectHeldUsed = 1;
@@ -1185,6 +1312,7 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
         if (held & KEY_UP)    { if (g->cursorY > 24) g->cursorY -= curSpeed; else g->camY -= panSpeed; }
         if (held & KEY_DOWN)  { if (g->cursorY < DS_H - 24) g->cursorY += curSpeed; else g->camY += panSpeed; }
     }
+    clamp_camera(g);
 
     update_hover_label(g);
 
@@ -1266,13 +1394,20 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
 
     // Touch handling
     if (!g->gameOnBottom) {
-        if (down & KEY_TOUCH) {
-            if (touch.px >= 4 && touch.px <= 76 && touch.py >= 20 && touch.py <= 92) {
-                int mtx = ((touch.px - 4) * MAP_SIZE) / 72;
-                int mty = ((touch.py - 20) * MAP_SIZE) / 72;
-                g->camX = (mtx - mty) * (ISO_TW / 2);
-                g->camY = (mtx + mty) * (ISO_TH / 2);
-            } else if (touch.py >= 164 && touch.py <= 188) {
+        // Continuous tap or stylus drag anywhere on the 72x72 minimap moves camera immediately
+        if (((down | held) & KEY_TOUCH) &&
+            touch.px >= 2 && touch.px <= 78 && touch.py >= 18 && touch.py <= 94) {
+            int mtx = ((touch.px - 4) * MAP_SIZE) / 72;
+            int mty = ((touch.py - 20) * MAP_SIZE) / 72;
+            if (mtx < 0) mtx = 0;
+            if (mtx >= MAP_SIZE) mtx = MAP_SIZE - 1;
+            if (mty < 0) mty = 0;
+            if (mty >= MAP_SIZE) mty = MAP_SIZE - 1;
+            g->camX = (mtx - mty) * (ISO_TW / 2);
+            g->camY = (mtx + mty) * (ISO_TH / 2);
+            clamp_camera(g);
+        } else if (down & KEY_TOUCH) {
+            if (touch.py >= 164 && touch.py <= 188) {
                 if (touch.px < 62) game_select_idle_villager(g);
                 else if (touch.px < 124) game_center_on_tc(g);
                 else if (touch.px < 190) g->buildMenuOpen = !g->buildMenuOpen;
@@ -1435,6 +1570,9 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
                 int dmg = p->dmg - g->factions[g->units[p->targetUnit].owner].armUpgrade;
                 if (dmg < 1) dmg = 1;
                 g->units[p->targetUnit].hp -= (int16_t)dmg;
+                if (g->units[p->targetUnit].owner == g->localFaction && p->owner != g->localFaction) {
+                    notify_under_attack(g);
+                }
                 if (g->units[p->targetUnit].hp <= 0) {
                     g->units[p->targetUnit].active = 0;
                     g->factions[p->owner].kills++;
@@ -1518,7 +1656,7 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
                         if (g->resLeft[u->targetTy][u->targetTx] > 4) g->resLeft[u->targetTy][u->targetTx] -= 4;
                         else {
                             g->resLeft[u->targetTy][u->targetTx] = 0;
-                            g->tiles[u->targetTy][u->targetTx] = TILE_GRASS;
+                            g->tiles[u->targetTy][u->targetTx] = (g->menuMap == MAP_SNOW) ? TILE_SNOW : TILE_GRASS;
                         }
                         if (u->carryAmt >= 12) {
                             int tc = find_nearest_tc(g, u->owner, u->xFp, u->yFp);
@@ -1599,6 +1737,9 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
                     if (u->targetEntity >= 1000) {
                         int bIdx = u->targetEntity - 1000;
                         g->buildings[bIdx].hp -= (int16_t)dmg;
+                        if (g->buildings[bIdx].owner == g->localFaction && u->owner != g->localFaction) {
+                            notify_under_attack(g);
+                        }
                         if (g->buildings[bIdx].hp <= 0) {
                             g->buildings[bIdx].active = 0;
                             u->state = USTATE_IDLE;
@@ -1610,6 +1751,9 @@ void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch) 
                         int netDmg = dmg - g->factions[g->units[tIdx].owner].armUpgrade;
                         if (netDmg < 1) netDmg = 1;
                         g->units[tIdx].hp -= (int16_t)netDmg;
+                        if (g->units[tIdx].owner == g->localFaction && u->owner != g->localFaction) {
+                            notify_under_attack(g);
+                        }
                         if (g->units[tIdx].hp <= 0) {
                             g->units[tIdx].active = 0;
                             g->factions[u->owner].kills++;

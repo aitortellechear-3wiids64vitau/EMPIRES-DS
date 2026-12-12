@@ -26,6 +26,7 @@ const MAPS: Array<{ id: MapType; label: string; desc: string }> = [
   { id: 'continental', label: 'Llanura Continental', desc: 'Praderas y lagos laterales' },
   { id: 'islands', label: 'Islas y Costa', desc: 'Canal naval y puertos' },
   { id: 'mountain_pass', label: 'Paso de Montaña', desc: 'Cordillera con dos pasos' },
+  { id: 'snow', label: 'Tundra Nevada', desc: 'Lagos helados y nieve' },
 ];
 
 const TREATIES: Array<{ value: TreatyDuration; label: string }> = [

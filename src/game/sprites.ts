@@ -103,6 +103,14 @@ export function drawTerrainTile(
     ctx.fillRect(x + 2, y + 9, 2, 1);
     ctx.fillStyle = '#B4955A';
     ctx.fillRect(x, y + 6, 1, 1);
+  } else if (terrain === 'snow') {
+    const snowShades = ['#E2EDF8', '#D7E5F4', '#E9F2FB', '#CFE0F0'];
+    drawIsoDiamond(ctx, x, y, TILE_W, TILE_H, snowShades[variant % 4], '#AFC6DE');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x - 4, y + 6, 3, 1);
+    ctx.fillRect(x + 2, y + 9, 2, 1);
+    ctx.fillStyle = '#9BB6D3';
+    ctx.fillRect(x - 1, y + 10, 2, 1);
   } else if (terrain === 'water') {
     const wave = Math.sin(time * 2.2 + variant * 1.7) > 0;
     drawIsoDiamond(ctx, x, y, TILE_W, TILE_H, '#1B5A91', '#154978');

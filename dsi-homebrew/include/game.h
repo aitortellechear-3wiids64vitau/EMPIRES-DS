@@ -26,8 +26,18 @@ typedef enum {
     TILE_FOREST,
     TILE_BERRY,
     TILE_GOLD,
-    TILE_STONE
+    TILE_STONE,
+    TILE_SNOW,
+    TILE_ROCK
 } TileType;
+
+typedef enum {
+    MAP_PLAINS = 0,
+    MAP_ISLANDS,
+    MAP_PASS,
+    MAP_SNOW,
+    MAP_COUNT
+} MapType;
 
 typedef enum {
     FACTION_PLAYER = 0,
@@ -226,9 +236,11 @@ typedef struct GameState {
     uint8_t isDsiHardware;
     MenuOption menuOption;
     CivId menuCiv;
+    MapType menuMap;
     uint8_t selectHeldUsed;
     uint8_t pauseSel;
     uint8_t hasSaveFile;
+    uint16_t attackSfxCd;
     int32_t lastAFrame;
 
     uint8_t tiles[MAP_SIZE][MAP_SIZE];
@@ -271,6 +283,7 @@ extern const BuildingStats BLD_STATS[BLD_TYPE_COUNT];
 void game_init_menu(GameState *g);
 void game_start_match(GameState *g);
 void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t seed);
+void game_start_match_full(GameState *g, CivId p1Civ, CivId p2Civ, MapType mapType, uint32_t seed);
 void game_update(GameState *g, u16 down, u16 held, u16 up, touchPosition touch);
 void game_tile_to_screen(const GameState *g, int32_t txFp, int32_t tyFp, int *sx, int *sy);
 void game_screen_to_tile(const GameState *g, int sx, int sy, int32_t *txFp, int32_t *tyFp);

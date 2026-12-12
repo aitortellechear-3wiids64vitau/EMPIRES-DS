@@ -143,16 +143,23 @@ static void blit_sd_texture(u16 *fb, const SDTexture *tex, int sx, int bottomY, 
     draw_rect(fb, sx - 3, bottomY - 1, 7, 3, C15(16, 20, 28));
 }
 
-static void draw_tree(u16 *fb, int sx, int sy, uint8_t fogState) {
-    fill_rect(fb, sx - 3, sy + 1, 7, 2, C15(24, 48, 22));
+static void draw_tree(u16 *fb, int sx, int sy, uint8_t fogState, uint8_t isSnow) {
+    fill_rect(fb, sx - 3, sy + 1, 7, 2, isSnow ? C15(130, 148, 170) : C15(24, 48, 22));
     u16 trunk = fogState == 2 ? C15(104, 66, 36) : C15(52, 34, 20);
-    u16 leaf1 = fogState == 2 ? C15(28, 108, 40) : C15(16, 58, 22);
-    u16 leaf2 = fogState == 2 ? C15(46, 152, 58) : C15(26, 82, 32);
-    u16 leaf3 = fogState == 2 ? C15(72, 180, 78) : C15(38, 98, 42);
+    u16 leaf1 = isSnow ? (fogState == 2 ? C15(28, 86, 74) : C15(16, 48, 42))
+                       : (fogState == 2 ? C15(28, 108, 40) : C15(16, 58, 22));
+    u16 leaf2 = isSnow ? (fogState == 2 ? C15(44, 118, 102) : C15(24, 64, 56))
+                       : (fogState == 2 ? C15(46, 152, 58) : C15(26, 82, 32));
+    u16 leaf3 = isSnow ? (fogState == 2 ? C15(225, 238, 248) : C15(112, 122, 134))
+                       : (fogState == 2 ? C15(72, 180, 78) : C15(38, 98, 42));
     fill_rect(fb, sx - 1, sy - 6, 3, 7, trunk);
     fill_rect(fb, sx - 6, sy - 12, 13, 6, leaf1);
     fill_rect(fb, sx - 4, sy - 16, 9, 5, leaf2);
     fill_rect(fb, sx - 2, sy - 19, 5, 3, leaf3);
+    if (isSnow && fogState == 2) {
+        put_px(fb, sx - 4, sy - 12, C15(232, 242, 252));
+        put_px(fb, sx + 3, sy - 12, C15(232, 242, 252));
+    }
 }
 
 static void draw_building_sprite(u16 *fb, const Building *b, int sx, int sy, int32_t frame) {
@@ -210,6 +217,9 @@ static void draw_building_sprite(u16 *fb, const Building *b, int sx, int sy, int
 static void draw_unit_sprite(u16 *fb, const Unit *u, int sx, int sy) {
     u16 team = faction_color(u->owner);
     TexSlot slot = (TexSlot)(TEX_UNIT_VILLAGER + u->type);
+    if (u->type == UNIT_SCOUT && textures_get(TEX_UNIT_KNIGHT)) {
+        slot = TEX_UNIT_KNIGHT;
+    }
     const SDTexture *sdTex = textures_get(slot);
     int step = ((u->animTick >> 3) & 1) && u->state != USTATE_IDLE ? 1 : 0;
     int dir = u->facingLeft ? -1 : 1;
@@ -314,6 +324,12 @@ static void draw_pause_overlay(const GameState *g, u16 *fb) {
 static void draw_btn(u16 *fb, int x, int y, int w, int h, const char *label, u16 bg, u16 brd) {
     fill_rect(fb, x, y, w, h, bg);
     draw_rect(fb, x, y, w, h, brd);
+    if (w > 4 && h > 4) {
+        fill_rect(fb, x + 1, y + 1, w - 2, 1, C15(215, 228, 245));
+        fill_rect(fb, x + 1, y + 1, 1, h - 2, C15(215, 228, 245));
+        fill_rect(fb, x + 1, y + h - 2, w - 2, 1, C15(12, 16, 26));
+        fill_rect(fb, x + w - 2, y + 1, 1, h - 2, C15(12, 16, 26));
+    }
     draw_text(fb, x + 4, y + ((h - 7) >> 1), label, C15(245, 248, 255));
 }
 
@@ -366,9 +382,20 @@ void render_game_screen(const GameState *g, u16 *fb) {
             } else if (t == TILE_SAND) {
                 col = checker ? C15(194, 174, 118) : C15(184, 164, 110);
                 brd = C15(162, 144, 96);
+            } else if (t == TILE_SNOW) {
+                col = checker ? C15(228, 238, 248) : C15(214, 226, 240);
+                brd = C15(180, 198, 220);
+            } else if (t == TILE_ROCK) {
+                col = C15(108, 102, 96);
+                brd = C15(72, 68, 64);
             } else if (t == TILE_WATER) {
-                col = (waterTick + tx + ty) & 1 ? C15(32, 98, 180) : C15(40, 114, 198);
-                brd = C15(26, 78, 150);
+                if (g->menuMap == MAP_SNOW) {
+                    col = (waterTick + tx + ty) & 1 ? C15(44, 120, 192) : C15(56, 136, 208);
+                    brd = C15(34, 96, 165);
+                } else {
+                    col = (waterTick + tx + ty) & 1 ? C15(32, 98, 180) : C15(40, 114, 198);
+                    brd = C15(26, 78, 150);
+                }
             }
             if (fog == 1) {
                 col = ((col >> 1) & 0x3DEF) | BIT(15);
@@ -377,7 +404,12 @@ void render_game_screen(const GameState *g, u16 *fb) {
             draw_iso_diamond_fast(fb, sx, baseSy, col, brd);
 
             if (t == TILE_FOREST) {
-                draw_tree(fb, sx, baseSy + 6, fog);
+                draw_tree(fb, sx, baseSy + 6, fog, (uint8_t)(g->menuMap == MAP_SNOW));
+            } else if (t == TILE_ROCK) {
+                u16 rk = fog == 2 ? C15(132, 126, 120) : C15(68, 64, 60);
+                u16 rkHi = fog == 2 ? ((g->menuMap == MAP_SNOW) ? C15(235, 242, 250) : C15(178, 172, 166)) : C15(95, 92, 90);
+                fill_rect(fb, sx - 6, baseSy - 2, 12, 8, rk);
+                fill_rect(fb, sx - 3, baseSy - 5, 6, 4, rkHi);
             } else if (t == TILE_BERRY) {
                 fill_rect(fb, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C15(36, 130, 50) : C15(20, 70, 28));
                 put_px(fb, sx - 2, baseSy + 3, C15(220, 40, 60));
@@ -552,7 +584,9 @@ static void refresh_minimap_cache(const GameState *g) {
             u16 mc = C15(52, 112, 46);
             if (t == TILE_WATER) mc = C15(34, 96, 180);
             else if (t == TILE_SAND) mc = C15(175, 155, 105);
-            else if (t == TILE_FOREST) mc = C15(24, 72, 28);
+            else if (t == TILE_SNOW) mc = C15(220, 232, 244);
+            else if (t == TILE_ROCK) mc = C15(110, 104, 98);
+            else if (t == TILE_FOREST) mc = (g->menuMap == MAP_SNOW) ? C15(32, 92, 78) : C15(24, 72, 28);
             else if (t == TILE_GOLD) mc = C15(235, 190, 45);
             else if (t == TILE_STONE) mc = C15(155, 160, 168);
             int px = (x * 72) >> 6;
@@ -563,10 +597,12 @@ static void refresh_minimap_cache(const GameState *g) {
 }
 
 void render_hud_screen(const GameState *g, u16 *fb) {
-    fill_screen_fast(fb, C15(16, 22, 32));
+    fill_screen_fast(fb, C15(14, 20, 30));
 
-    fill_rect(fb, 0, 0, DS_W, 17, C15(26, 34, 48));
-    fill_rect(fb, 0, 16, DS_W, 1, C15(190, 152, 68));
+    // Top resource bar with crisp gold bevel
+    fill_rect(fb, 0, 0, DS_W, 17, C15(24, 34, 50));
+    fill_rect(fb, 0, 16, DS_W, 1, C15(215, 172, 74));
+    fill_rect(fb, 0, 17, DS_W, 1, C15(12, 16, 24));
     char buf[48];
     const FactionState *f = &g->factions[g->localFaction];
 
@@ -590,8 +626,9 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     snprintf(buf, sizeof(buf), "%d/%d", f->pop, f->popCap);
     draw_text(fb, 204, 5, buf, C15(140, 235, 160));
 
-    // Minimap (72x72) via cached terrain + fast row blit
-    draw_rect(fb, 3, 19, 74, 74, C15(190, 152, 68));
+    // Minimap (72x72) via cached terrain + fast row blit + camera viewport box
+    draw_rect(fb, 2, 18, 76, 76, C15(72, 90, 120));
+    draw_rect(fb, 3, 19, 74, 74, C15(215, 172, 74));
     if (g->frameCount < gMiniCacheFrame || (g->frameCount - gMiniCacheFrame) >= 12) {
         refresh_minimap_cache(g);
     }
@@ -615,20 +652,36 @@ void render_hud_screen(const GameState *g, u16 *fb) {
         put_px(fb, px, py, faction_color(g->units[i].owner));
     }
 
-    const char *ageNames[4] = {"ALTA EDAD", "FEUDAL", "CASTILLOS", "IMPERIAL"};
-    draw_text(fb, 4, 97, CIV_DEFS[f->civ].name, C15(110, 195, 255));
-    draw_text(fb, 4, 107, ageNames[f->age], C15(245, 205, 90));
-    snprintf(buf, sizeof(buf), "BAJAS:%d", f->kills);
-    draw_text(fb, 4, 117, buf, C15(210, 220, 230));
-    snprintf(buf, sizeof(buf), "TEX:%d/23", textures_loaded_count());
-    draw_text(fb, 4, 128, buf, C15(140, 220, 185));
-    draw_text(fb, 4, 139,
-              g->lan.state == LAN_PLAYING ? (g->lan.isNifi ? "NIFI ACTIVO" : "LAN ACTIVO") :
-              (g->isDsiHardware ? "DSI 134MHZ" : "DS MODO"),
-              C15(150, 175, 215));
-    draw_text(fb, 4, 150, "START: PAUSA", C15(230, 195, 95));
+    // White camera viewport indicator on minimap
+    {
+        int32_t camTxFp, camTyFp;
+        game_screen_to_tile(g, DS_W / 2, DS_H / 2, &camTxFp, &camTyFp);
+        int cx = 4 + (((camTxFp >> FP_SHIFT) * 72) >> 6) - 7;
+        int cy = 20 + (((camTyFp >> FP_SHIFT) * 72) >> 6) - 5;
+        if (cx < 4) cx = 4;
+        if (cx > 4 + 72 - 14) cx = 4 + 72 - 14;
+        if (cy < 20) cy = 20;
+        if (cy > 20 + 72 - 10) cy = 20 + 72 - 10;
+        draw_rect(fb, cx, cy, 14, 10, C15(255, 255, 255));
+    }
 
-    draw_rect(fb, 82, 19, 170, 140, C15(72, 90, 120));
+    const char *ageNames[4] = {"ALTA EDAD", "FEUDAL", "CASTILLOS", "IMPERIAL"};
+    fill_rect(fb, 2, 95, 76, 65, C15(20, 28, 42));
+    draw_rect(fb, 2, 95, 76, 65, C15(56, 74, 102));
+    draw_text(fb, 5, 98, CIV_DEFS[f->civ].name, C15(110, 195, 255));
+    draw_text(fb, 5, 108, ageNames[f->age], C15(245, 205, 90));
+    snprintf(buf, sizeof(buf), "BAJAS:%d", f->kills);
+    draw_text(fb, 5, 119, buf, C15(210, 220, 230));
+    snprintf(buf, sizeof(buf), "TEX:%d/23", textures_loaded_count());
+    draw_text(fb, 5, 130, buf, C15(140, 220, 185));
+    draw_text(fb, 5, 140,
+              g->lan.state == LAN_PLAYING ? (g->lan.isNifi ? "NIFI OK" : "LAN OK") :
+              (g->isDsiHardware ? "DSI 134M" : "DS MODO"),
+              C15(150, 175, 215));
+    draw_text(fb, 5, 150, "START:PAUS", C15(230, 195, 95));
+
+    fill_rect(fb, 82, 19, 170, 141, C15(20, 28, 42));
+    draw_rect(fb, 82, 19, 170, 141, C15(72, 94, 130));
     if (g->buildMenuOpen) {
         snprintf(buf, sizeof(buf), "OBRAS P.%d/2:", g->buildPage + 1);
         draw_text(fb, 86, 21, buf, C15(250, 210, 90));
@@ -642,7 +695,7 @@ void render_hud_screen(const GameState *g, u16 *fb) {
         draw_btn(fb, 86 + 82, 30 + 3 * 30, 78, 26, "MAS >", C15(55, 70, 98), C15(140, 180, 230));
     } else if (g->selectedBuilding >= 0 && g->buildings[g->selectedBuilding].active) {
         const Building *sb = &g->buildings[g->selectedBuilding];
-        draw_text(fb, 86, 21, BLD_STATS[sb->type].name, C15(255, 230, 120));
+        draw_text(fb, 86, 22, BLD_STATS[sb->type].name, C15(255, 230, 120));
         if (sb->type == BLD_TC) {
             draw_btn(fb, 86, 32, 78, 26, "ALDEANO", C15(36, 74, 52), C15(80, 190, 120));
             draw_btn(fb, 168, 32, 78, 26, "EDAD +", C15(74, 56, 36), C15(210, 165, 80));
@@ -667,34 +720,55 @@ void render_hud_screen(const GameState *g, u16 *fb) {
             draw_btn(fb, 86, 32, 78, 26, "+1 ATAQ", C15(74, 46, 42), C15(210, 115, 95));
             draw_btn(fb, 168, 32, 78, 26, "+1 ARMA", C15(46, 56, 78), C15(125, 160, 215));
         }
+        snprintf(buf, sizeof(buf), "HP:%d/%d", sb->hp, sb->maxHp);
+        draw_text(fb, 86, 66, buf, C15(150, 230, 160));
         if (sb->queueType >= 0) {
-            snprintf(buf, sizeof(buf), "COLA: %d", sb->queueTimer / 6);
-            draw_text(fb, 86, 70, buf, C15(140, 240, 180));
+            snprintf(buf, sizeof(buf), "COLA:%d", sb->queueTimer / 6);
+            draw_text(fb, 86, 80, buf, C15(140, 240, 180));
+            fill_rect(fb, 86, 92, 160, 8, C15(14, 20, 30));
+            draw_rect(fb, 86, 92, 160, 8, C15(100, 160, 210));
+            int pct = 158 - (sb->queueTimer > 200 ? 150 : (sb->queueTimer * 158) / 260);
+            if (pct < 8) pct = 8;
+            if (pct > 158) pct = 158;
+            fill_rect(fb, 87, 93, pct, 6, C15(70, 210, 130));
         }
     } else {
         int selCnt = 0;
-        for (int i = 0; i < MAX_UNITS; i++) if (g->units[i].active && g->units[i].selected) selCnt++;
-        snprintf(buf, sizeof(buf), "UNIDADES: %d", selCnt);
-        draw_text(fb, 86, 22, buf, C15(210, 230, 250));
-        draw_btn(fb, 86, 36, 156, 28,
+        int firstU = -1;
+        for (int i = 0; i < MAX_UNITS; i++) {
+            if (g->units[i].active && g->units[i].selected) {
+                selCnt++;
+                if (firstU < 0) firstU = i;
+            }
+        }
+        snprintf(buf, sizeof(buf), "SEL:%d %s", selCnt,
+                 firstU >= 0 ? UNIT_STATS[g->units[firstU].type].name : "");
+        draw_text(fb, 86, 23, buf, C15(210, 230, 250));
+        if (firstU >= 0) {
+            const Unit *su = &g->units[firstU];
+            snprintf(buf, sizeof(buf), "HP %d/%d", su->hp, su->maxHp);
+            draw_text(fb, 86, 33, buf, C15(125, 240, 145));
+        }
+        draw_btn(fb, 86, 44, 160, 26,
                  g->touchActionMode ? "MODO: ATACAR" : "MODO: INTELIG.",
-                 g->touchActionMode ? C15(115, 38, 38) : C15(38, 72, 115),
-                 C15(200, 210, 230));
-        draw_text(fb, 86, 72, "A: SEL.(2X=GRUPO)/ORD", C15(175, 190, 210));
-        draw_text(fb, 86, 85, "B: CANCELAR", C15(175, 190, 210));
-        draw_text(fb, 86, 98, "Y: IR AL CU  X: PANT.", C15(175, 190, 210));
+                 g->touchActionMode ? C15(120, 38, 38) : C15(38, 72, 118),
+                 C15(205, 215, 235));
+        draw_text(fb, 86, 76, "A: SEL.(2X=GRUPO)/ORD", C15(175, 190, 210));
+        draw_text(fb, 86, 89, "B: CANCELAR   Y: IR CU", C15(175, 190, 210));
+        draw_text(fb, 86, 102, "TOCA MINIMAPA = MOVER", C15(135, 220, 255));
         snprintf(buf, sizeof(buf), "MUS: %s", music_status_label());
-        draw_text(fb, 86, 114, buf, C15(160, 225, 175));
+        draw_text(fb, 86, 117, buf, C15(160, 225, 175));
     }
 
-    draw_btn(fb, 2,   164, 58, 24, "ALD?",  C15(45, 58, 76), C15(120, 150, 190));
-    draw_btn(fb, 64,  164, 58, 24, "CU",    C15(45, 58, 76), C15(120, 150, 190));
-    draw_btn(fb, 126, 164, 60, 24, "OBRA",  C15(68, 56, 36), C15(210, 170, 85));
-    draw_btn(fb, 190, 164, 64, 24, "X:PANT",C15(34, 72, 124),C15(100, 175, 255));
+    draw_btn(fb, 2,   164, 58, 24, "ALD?",  C15(45, 58, 76), C15(130, 165, 210));
+    draw_btn(fb, 64,  164, 58, 24, "CU",    C15(45, 58, 76), C15(130, 165, 210));
+    draw_btn(fb, 126, 164, 60, 24, "OBRA",  C15(68, 56, 36), C15(215, 175, 90));
+    draw_btn(fb, 190, 164, 64, 24, "X:PANT",C15(34, 72, 124),C15(105, 185, 255));
 
     if (g->statusTimer > 0 && g->statusMsg[0] && !g->paused) {
-        fill_rect(fb, 84, 144, 166, 12, C15(16, 28, 42));
-        draw_text(fb, 88, 146, g->statusMsg, C15(255, 235, 130));
+        fill_rect(fb, 84, 144, 166, 13, C15(14, 28, 44));
+        draw_rect(fb, 84, 144, 166, 13, C15(215, 172, 74));
+        draw_text(fb, 88, 147, g->statusMsg, C15(255, 235, 130));
     }
 
     if (g->paused) {
@@ -702,17 +776,26 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     }
 }
 
+static const char *MAP_NAMES[MAP_COUNT] = {
+    "LLANURA (LAGOS)",
+    "ISLAS Y COSTA",
+    "PASO MONTANA",
+    "TUNDRA NEVADA"
+};
+
 void render_menu_top(const GameState *g, u16 *fb) {
-    fill_screen_fast(fb, C15(14, 20, 32));
-    draw_rect(fb, 5, 5, DS_W - 10, DS_H - 10, C15(210, 170, 75));
-    draw_text(fb, 62, 13, "EMPIRES DS (DSI)", C15(250, 210, 85));
+    fill_screen_fast(fb, C15(12, 18, 30));
+    fill_rect(fb, 4, 4, DS_W - 8, 20, C15(24, 34, 54));
+    draw_rect(fb, 4, 4, DS_W - 8, DS_H - 8, C15(215, 172, 74));
+    draw_rect(fb, 6, 6, DS_W - 12, DS_H - 12, C15(56, 78, 112));
+    draw_text(fb, 62, 10, "EMPIRES DS (DSI)", C15(255, 220, 95));
     char hwbuf[44];
     snprintf(hwbuf, sizeof(hwbuf), "%s SD:%s T:%d/23 M:%s",
              g->isDsiHardware ? "DSI16" : "DS",
              textures_fat_ok() ? "OK" : "NO",
              textures_loaded_count(),
              music_status_label());
-    draw_text(fb, 14, 25, hwbuf, C15(140, 220, 185));
+    draw_text(fb, 14, 26, hwbuf, C15(140, 220, 185));
 
     if (g->lan.state != LAN_NONE) {
         fill_rect(fb, 16, 46, 224, 114, C15(20, 30, 46));
@@ -737,14 +820,21 @@ void render_menu_top(const GameState *g, u16 *fb) {
     }
 
     const CivDef *c = &CIV_DEFS[g->menuCiv];
-    fill_rect(fb, 16, 40, 224, 52, C15(24, 34, 52));
-    draw_rect(fb, 16, 40, 224, 52, C15(80, 130, 195));
-    draw_text(fb, 22, 46, "CIV (< / >):", C15(160, 185, 210));
-    draw_text(fb, 100, 46, c->name, C15(255, 235, 130));
-    draw_text(fb, 22, 60, "BONO:", C15(160, 185, 210));
-    draw_text(fb, 58, 60, c->bonusShort, C15(120, 240, 150));
-    draw_text(fb, 22, 74, "UNICA:", C15(160, 185, 210));
-    draw_text(fb, 64, 74, c->uniqueName, C15(225, 150, 245));
+    fill_rect(fb, 14, 38, 228, 44, C15(22, 32, 50));
+    draw_rect(fb, 14, 38, 228, 44, C15(82, 132, 198));
+    draw_text(fb, 20, 42, "CIV (< / >):", C15(160, 185, 210));
+    draw_text(fb, 98, 42, c->name, C15(255, 235, 130));
+    draw_text(fb, 20, 54, "BONO:", C15(160, 185, 210));
+    draw_text(fb, 56, 54, c->bonusShort, C15(120, 240, 150));
+    draw_text(fb, 20, 66, "UNICA:", C15(160, 185, 210));
+    draw_text(fb, 62, 66, c->uniqueName, C15(225, 150, 245));
+
+    // Map selector card (Y button)
+    fill_rect(fb, 14, 86, 228, 17, C15(24, 42, 60));
+    draw_rect(fb, 14, 86, 228, 17, C15(95, 175, 225));
+    draw_text(fb, 20, 91, "MAPA (Y):", C15(145, 215, 255));
+    draw_text(fb, 80, 91, MAP_NAMES[g->menuMap % MAP_COUNT],
+              g->menuMap == MAP_SNOW ? C15(235, 245, 255) : C15(255, 235, 125));
 
     const char *modeNames[MENU_OPT_COUNT] = {
         "LIBRE (0 RIVALES)",
@@ -757,46 +847,63 @@ void render_menu_top(const GameState *g, u16 *fb) {
         "LAN WIFI: UNIRSE A SALA"
     };
 
-    fill_rect(fb, 16, 98, 224, 62, C15(20, 30, 46));
-    draw_rect(fb, 16, 98, 224, 62, C15(200, 165, 70));
-    draw_text(fb, 22, 103, "^/v ELIGE MODO:", C15(165, 185, 210));
+    fill_rect(fb, 14, 107, 228, 56, C15(20, 30, 46));
+    draw_rect(fb, 14, 107, 228, 56, C15(200, 165, 70));
+    draw_text(fb, 20, 111, "^/v MODO DE JUEGO:", C15(165, 185, 210));
 
     int winStart = (int)g->menuOption - 1;
     if (winStart < 0) winStart = 0;
     if (winStart > MENU_OPT_COUNT - 3) winStart = MENU_OPT_COUNT - 3;
     for (int row = 0; row < 3; row++) {
         int idx = winStart + row;
-        int ry = 115 + row * 14;
+        int ry = 122 + row * 13;
         uint8_t isSel = (idx == (int)g->menuOption);
         if (isSel) {
-            fill_rect(fb, 20, ry - 1, 216, 12, C15(40, 68, 108));
+            fill_rect(fb, 18, ry - 1, 220, 12, C15(40, 68, 108));
         }
         char line[38];
         snprintf(line, sizeof(line), "%c %s", isSel ? '>' : ' ', modeNames[idx]);
-        draw_text(fb, 22, ry + 1, line, isSel ? C15(255, 235, 115) : C15(180, 195, 215));
+        draw_text(fb, 20, ry + 1, line, isSel ? C15(255, 235, 115) : C15(180, 195, 215));
     }
 
     if (g->statusTimer > 0 && g->statusMsg[0]) {
-        draw_text(fb, 26, 168, g->statusMsg, C15(255, 235, 120));
+        draw_text(fb, 20, 170, g->statusMsg, C15(255, 235, 120));
     } else {
-        draw_text(fb, 26, 168, "X: PANTALLA   A/START: OK", C15(180, 210, 235));
+        draw_text(fb, 18, 170, "Y:MAPA  X:PANTALLA  A:JUGAR", C15(180, 210, 235));
     }
 }
 
 void render_menu_bottom(const GameState *g, u16 *fb) {
-    fill_screen_fast(fb, C15(18, 26, 40));
-    draw_text(fb, 16, 12, "SD: /EMPDS/TEXTURES/ Y /MUSIC/", C15(250, 215, 95));
-    draw_text(fb, 14, 28, "- CRUCETA: CURSOR / CAMARA", C15(215, 225, 240));
-    draw_text(fb, 14, 42, "- A: SEL. UNIDAD (2X=GRUPO)", C15(215, 225, 240));
-    draw_text(fb, 14, 56, "- START: PAUSA / GUARDAR SD", C15(140, 235, 170));
-    draw_text(fb, 14, 70, "- X: CAMBIAR PANT. ARRIBA/ABAJO", C15(120, 215, 255));
-    draw_text(fb, 14, 84, "- CIERRA LA CONSOLA: REPOSO", C15(245, 210, 130));
-    draw_text(fb, 14, 98, "- INICIAS CON CABALLO EXPLOR.", C15(215, 225, 240));
-    draw_text(fb, 14, 112, "- SIN BOTONES L NI R", C15(130, 235, 145));
+    fill_screen_fast(fb, C15(16, 24, 38));
+    draw_rect(fb, 4, 4, DS_W - 8, DS_H - 8, C15(64, 88, 126));
 
-    char sbuf[32];
-    snprintf(sbuf, sizeof(sbuf), "JUEGO: %s", g->gameOnBottom ? "ABAJO (TACTIL)" : "ARRIBA");
-    draw_text(fb, 54, 128, sbuf, C15(250, 220, 120));
+    fill_rect(fb, 10, 10, DS_W - 20, 90, C15(22, 32, 48));
+    draw_rect(fb, 10, 10, DS_W - 20, 90, C15(95, 130, 180));
+    draw_text(fb, 16, 14, "SD: /EMPDS/TEXTURES/ Y /MUSIC/", C15(250, 215, 95));
+    draw_text(fb, 16, 27, "- A.MP3 AL SER ATACADO", C15(255, 145, 145));
+    draw_text(fb, 16, 39, "- Y.MP3 AL DAR ORDENES", C15(145, 235, 255));
+    draw_text(fb, 16, 51, "- TOCA EL MINIMAPA PARA MOVER", C15(140, 235, 165));
+    draw_text(fb, 16, 63, "- X: PANTALLA  START: PAUSA/SD", C15(215, 225, 240));
+    draw_text(fb, 16, 75, "- CABALLO INICIAL = CABALLERO", C15(245, 210, 130));
+    draw_text(fb, 16, 87, "- SIN BOTONES L NI R", C15(130, 235, 145));
 
-    draw_btn(fb, 68, 146, 120, 32, "  INICIAR!", C15(34, 108, 62), C15(100, 235, 140));
+    // Touch Civ selector (y: 106..126)
+    draw_btn(fb, 12, 106, 34, 20, "<", C15(40, 58, 86), C15(120, 165, 220));
+    fill_rect(fb, 50, 106, 156, 20, C15(22, 34, 52));
+    draw_rect(fb, 50, 106, 156, 20, C15(80, 115, 165));
+    draw_text(fb, 56, 112, CIV_DEFS[g->menuCiv].name, C15(255, 235, 130));
+    draw_btn(fb, 210, 106, 34, 20, ">", C15(40, 58, 86), C15(120, 165, 220));
+
+    // Touch Map selector (y: 130..150)
+    draw_btn(fb, 12, 130, 34, 20, "<", C15(34, 66, 86), C15(110, 195, 235));
+    fill_rect(fb, 50, 130, 156, 20, C15(20, 38, 56));
+    draw_rect(fb, 50, 130, 156, 20, C15(95, 175, 225));
+    draw_text(fb, 56, 136, MAP_NAMES[g->menuMap % MAP_COUNT], C15(225, 242, 255));
+    draw_btn(fb, 210, 130, 34, 20, ">", C15(34, 66, 86), C15(110, 195, 235));
+
+    // Screen toggle + Start button (y: 156..184)
+    draw_btn(fb, 12, 156, 100, 28, g->gameOnBottom ? "PANT:ABAJO" : "PANT:ARRIBA",
+             C15(36, 62, 102), C15(105, 175, 245));
+    draw_btn(fb, 120, 156, 124, 28, "  INICIAR!",
+             C15(34, 112, 64), C15(105, 240, 145));
 }

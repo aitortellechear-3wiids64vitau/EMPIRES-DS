@@ -566,6 +566,7 @@ export function renderHudScreen(
       else if (tile.terrain === 'sand') col = '#C2A66B';
       else if (tile.terrain === 'rock') col = '#78716C';
       else if (tile.terrain === 'dirt') col = '#7B6043';
+      else if (tile.terrain === 'snow') col = '#DCE8F5';
 
       ctx.fillStyle = col;
       ctx.fillRect(mx, my, 2, 2);

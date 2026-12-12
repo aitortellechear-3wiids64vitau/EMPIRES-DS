@@ -252,8 +252,9 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
             lan->matchSeed = hdr->seed;
             g->localFaction = FACTION_AI1;
             g->rivalCount = 1;
-            g->menuCiv = (CivId)(hdr->extra % CIV_COUNT);
-            game_start_match_seeded(g, (CivId)(hdr->civ % CIV_COUNT), (CivId)(hdr->extra % CIV_COUNT), hdr->seed);
+            g->menuCiv = (CivId)((hdr->extra & 0x0Fu) % CIV_COUNT);
+            MapType mtype = (MapType)(((hdr->extra >> 4) & 0x0Fu) % MAP_COUNT);
+            game_start_match_full(g, (CivId)(hdr->civ % CIV_COUNT), g->menuCiv, mtype, hdr->seed);
             break;
         }
     }

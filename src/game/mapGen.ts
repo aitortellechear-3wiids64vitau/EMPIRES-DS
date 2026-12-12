@@ -31,7 +31,7 @@ export function isWaterTerrain(t: TerrainType): boolean {
 }
 
 export function isLandPassableTerrain(t: TerrainType): boolean {
-  return t === 'grass' || t === 'dirt' || t === 'sand' || t === 'shallow';
+  return t === 'grass' || t === 'dirt' || t === 'sand' || t === 'snow' || t === 'shallow';
 }
 
 export function isShipPassableTerrain(t: TerrainType): boolean {
@@ -143,6 +143,16 @@ export function createInitialGameState(config: GameConfig): GameState {
         ) {
           terrain = 'water';
         }
+      } else if (config.mapType === 'snow') {
+        terrain = 'snow';
+        const lakeC = Math.hypot(tx - 28, ty - 28) < 5.5;
+        const lakeW = Math.hypot(tx - 12, ty - 42) < 4.5;
+        const lakeE = Math.hypot(tx - 42, ty - 12) < 4.5;
+        if (lakeC || lakeW || lakeE) {
+          terrain = 'water';
+        } else if (rand() < 0.05 && distPlayer > 9 && distAI > 9 && distAI2 > 9) {
+          terrain = 'rock';
+        }
       } else {
         const lakeWest = Math.hypot(tx - 11, ty - 44) < 6.2;
         const lakeEast = Math.hypot(tx - 44, ty - 11) < 6.2;
@@ -154,7 +164,7 @@ export function createInitialGameState(config: GameConfig): GameState {
       }
 
       if (distPlayer < 9.5 || distAI < 9.5 || distAI2 < 9.5) {
-        terrain = 'grass';
+        terrain = config.mapType === 'snow' ? 'snow' : 'grass';
       }
 
       tiles[ty * mapSize + tx] = {
