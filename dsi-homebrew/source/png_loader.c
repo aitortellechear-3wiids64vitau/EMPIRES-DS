@@ -255,7 +255,7 @@ static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
         uint32_t clen = read_be32(data + pos);
         const uint8_t *ctype = data + pos + 4;
         const uint8_t *cdata = data + pos + 8;
-        if (pos + 12 + clen > size) break;
+        if (clen > size - pos - 12) break;
 
         if (memcmp(ctype, "IHDR", 4) == 0 && clen >= 13) {
             w = read_be32(cdata);
@@ -386,6 +386,8 @@ fail:
     return 0;
 }
 
+static int gTexPrefixIdx = -1;
+
 static FILE *open_sd_texture(const char *filename) {
     char path[96];
     const char *prefixes[4] = {
@@ -394,10 +396,17 @@ static FILE *open_sd_texture(const char *filename) {
         "EMPDS/textures/",
         "/EMPDS/textures/"
     };
+    if (gTexPrefixIdx >= 0 && gTexPrefixIdx < 4) {
+        snprintf(path, sizeof(path), "%s%s", prefixes[gTexPrefixIdx], filename);
+        return fopen(path, "rb");
+    }
     for (int i = 0; i < 4; i++) {
         snprintf(path, sizeof(path), "%s%s", prefixes[i], filename);
         FILE *f = fopen(path, "rb");
-        if (f) return f;
+        if (f) {
+            gTexPrefixIdx = i;
+            return f;
+        }
     }
     return NULL;
 }

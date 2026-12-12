@@ -56,6 +56,12 @@ int main(void) {
 
     // Mount SD, load optional textures/music, and check existing save file
     textures_init();
+    game_set_status(gameState, textures_fat_ok() ? "CARGANDO AUDIO..." : "MODO SIN SD");
+    render_menu_top(gameState, mainFb);
+    swiWaitForVBlank();
+    DC_FlushRange(mainFb, DS_W * DS_H * sizeof(u16));
+    dmaCopyWords(3, mainFb, mainGfx, DS_W * DS_H * sizeof(u16));
+
     music_init(0xA5A51234u ^ (uint32_t)TIMER0_DATA);
     gameState->hasSaveFile = game_check_save_exists();
     game_set_status(gameState, textures_fat_ok() ? "SD LISTA" : "MODO SIN SD");

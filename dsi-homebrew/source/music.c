@@ -19,7 +19,7 @@
 #define MP3_STREAM_CHUNK    8192
 #define MAX_RAM_TRACK_BYTES (2u * 1024u * 1024u)
 #define MAX_TRACKS          6
-#define SFX_MAX_SAMPLES     (MUSIC_STREAM_RATE * 4)
+#define SFX_MAX_SAMPLES     (MUSIC_STREAM_RATE * 3)
 
 static const char *TRACK_CANDIDATES[MAX_TRACKS] = {
     "1.wav", "2.wav", "3.wav",
@@ -29,11 +29,11 @@ static const char *MUSIC_PREFIXES[4] = {
     "sd:/EMPDS/music/", "fat:/EMPDS/music/", "EMPDS/music/", "/EMPDS/music/"
 };
 
-static const char *SFX_PREFIXES[12] = {
-    "sd:/EMPDS/music/",  "fat:/EMPDS/music/",  "EMPDS/music/",
-    "sd:/EMPDS/sfx/",    "fat:/EMPDS/sfx/",    "EMPDS/sfx/",
-    "sd:/EMPDS/sounds/", "fat:/EMPDS/sounds/", "EMPDS/sounds/",
-    "sd:/EMPDS/",        "fat:/EMPDS/",        "EMPDS/"
+static const char *SFX_SUBDIRS[4] = {
+    "EMPDS/music/", "EMPDS/sfx/", "EMPDS/sounds/", "EMPDS/"
+};
+static const char *SD_ROOTS[4] = {
+    "sd:/", "fat:/", "", "/"
 };
 
 typedef enum {
@@ -440,7 +440,11 @@ static void open_random_track(void) {
                                  (((uint32_t)(id3[8] & 0x7Fu)) << 7) |
                                  ((uint32_t)(id3[9] & 0x7Fu));
                 if (id3[5] & 0x10u) tagSz += 10u;
-                fseek(gTrackFile, (long)(10u + tagSz), SEEK_SET);
+                if (sz > 0 && (long)(10u + tagSz) < sz) {
+                    fseek(gTrackFile, (long)(10u + tagSz), SEEK_SET);
+                } else {
+                    fseek(gTrackFile, 0, SEEK_SET);
+                }
             } else {
                 fseek(gTrackFile, 0, SEEK_SET);
             }
@@ -451,21 +455,26 @@ static void open_random_track(void) {
     }
 }
 
-static void preload_sfx_slot(SfxId id, const char *baseLower, const char *baseUpper) {
+static void preload_sfx_slot(SfxId id, const char *baseLower, const char *baseUpper, int rootIdx) {
     char path[96];
     const char *exts[2] = {".mp3", ".wav"};
     FILE *f = NULL;
     int isMp3 = 1;
 
+    int rStart = (rootIdx >= 0 && rootIdx < 4) ? rootIdx : 0;
+    int rEnd   = (rootIdx >= 0 && rootIdx < 4) ? (rootIdx + 1) : 4;
+
     for (int e = 0; e < 2 && !f; e++) {
-        for (int p = 0; p < 12 && !f; p++) {
-            snprintf(path, sizeof(path), "%s%s%s", SFX_PREFIXES[p], baseUpper, exts[e]);
-            f = fopen(path, "rb");
-            if (!f) {
-                snprintf(path, sizeof(path), "%s%s%s", SFX_PREFIXES[p], baseLower, exts[e]);
+        for (int s = 0; s < 4 && !f; s++) {
+            for (int r = rStart; r < rEnd && !f; r++) {
+                snprintf(path, sizeof(path), "%s%s%s%s", SD_ROOTS[r], SFX_SUBDIRS[s], baseUpper, exts[e]);
                 f = fopen(path, "rb");
+                if (!f) {
+                    snprintf(path, sizeof(path), "%s%s%s%s", SD_ROOTS[r], SFX_SUBDIRS[s], baseLower, exts[e]);
+                    f = fopen(path, "rb");
+                }
+                if (f) isMp3 = (e == 0);
             }
-            if (f) isMp3 = (e == 0);
         }
     }
     if (!f) return;
@@ -473,7 +482,7 @@ static void preload_sfx_slot(SfxId id, const char *baseLower, const char *baseUp
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz <= 0 || (unsigned long)sz > 524288u) {
+    if (sz <= 0 || (unsigned long)sz > 262144u) {
         fclose(f);
         return;
     }
@@ -532,32 +541,30 @@ static void preload_sfx_slot(SfxId id, const char *baseLower, const char *baseUp
         if (dataSize > 128 && memcmp(raw + dataSize - 128, "TAG", 3) == 0) dataSize -= 128;
         size_t startOff = skip_id3_and_find_sync(raw, dataSize);
         if (startOff < dataSize) {
-            struct mad_stream ms;
-            struct mad_frame mf;
-            struct mad_synth msy;
-            mad_stream_init(&ms);
-            mad_frame_init(&mf);
-            mad_synth_init(&msy);
-            mad_stream_buffer(&ms, raw + startOff, (unsigned long)(dataSize - startOff));
+            // Reuse static libmad structs (DTCM stack on DS is only 16 KB!)
+            mad_stream_init(&gMadStream);
+            mad_frame_init(&gMadFrame);
+            mad_synth_init(&gMadSynth);
+            mad_stream_buffer(&gMadStream, raw + startOff, (unsigned long)(dataSize - startOff));
             uint32_t phase = 0;
             int16_t prev = 0;
             uint16_t bad = 0;
             while (outSamples < SFX_MAX_SAMPLES) {
-                if (mad_frame_decode(&mf, &ms) != 0) {
-                    if (ms.error == MAD_ERROR_BUFLEN) break;
-                    if (MAD_RECOVERABLE(ms.error) && ++bad <= 32) continue;
+                if (mad_frame_decode(&gMadFrame, &gMadStream) != 0) {
+                    if (gMadStream.error == MAD_ERROR_BUFLEN) break;
+                    if (MAD_RECOVERABLE(gMadStream.error) && ++bad <= 32) continue;
                     break;
                 }
                 bad = 0;
-                mad_synth_frame(&msy, &mf);
-                unsigned int n = msy.pcm.length;
-                unsigned int sr = msy.pcm.samplerate;
+                mad_synth_frame(&gMadSynth, &gMadFrame);
+                unsigned int n = gMadSynth.pcm.length;
+                unsigned int sr = gMadSynth.pcm.samplerate;
                 if (sr == 0 || n == 0) continue;
                 uint32_t stepFp = (sr << 12) / MUSIC_STREAM_RATE;
                 if (stepFp == 0) stepFp = (1u << 12);
                 for (unsigned int i = 0; i < n && outSamples < SFX_MAX_SAMPLES; i++) {
-                    int32_t s = mad_scale(msy.pcm.samples[0][i]);
-                    if (msy.pcm.channels > 1) s = (s + mad_scale(msy.pcm.samples[1][i])) >> 1;
+                    int32_t s = mad_scale(gMadSynth.pcm.samples[0][i]);
+                    if (gMadSynth.pcm.channels > 1) s = (s + mad_scale(gMadSynth.pcm.samples[1][i])) >> 1;
                     while (phase < (1u << 12) && outSamples < SFX_MAX_SAMPLES) {
                         pcm[outSamples++] = (int16_t)(prev + (((s - prev) * (int32_t)phase) >> 12));
                         phase += stepFp;
@@ -566,9 +573,9 @@ static void preload_sfx_slot(SfxId id, const char *baseLower, const char *baseUp
                     prev = (int16_t)s;
                 }
             }
-            mad_synth_finish(&msy);
-            mad_frame_finish(&mf);
-            mad_stream_finish(&ms);
+            mad_synth_finish(&gMadSynth);
+            mad_frame_finish(&gMadFrame);
+            mad_stream_finish(&gMadStream);
         }
 #endif
     }
@@ -615,7 +622,7 @@ static void fill_dma_slice(int halfIdx, uint32_t offset, uint32_t count) {
     int16_t *dst = &gDmaBuf[halfIdx * MUSIC_HALF_SAMPLES + offset];
     for (uint32_t i = 0; i < count; i++) {
         if (stage_used() == 0 && gCurKind != TRACK_NONE && gAudioFailCount < 6) {
-            pump_decoder(3);
+            pump_decoder(6);
         }
         dst[i] = stage_pop();
     }
@@ -672,22 +679,27 @@ void music_init(uint32_t seed) {
 
     if (!textures_ensure_fat()) return;
 
+    int foundRoot = -1;
+    int pEnd = 4;
     for (int t = 0; t < MAX_TRACKS; t++) {
-        for (int p = 0; p < 4; p++) {
+        int pStart = (foundRoot >= 0) ? foundRoot : 0;
+        pEnd = (foundRoot >= 0) ? (foundRoot + 1) : 4;
+        for (int p = pStart; p < pEnd; p++) {
             snprintf(gTrackPaths[t], sizeof(gTrackPaths[t]), "%s%s", MUSIC_PREFIXES[p], TRACK_CANDIDATES[t]);
             FILE *f = fopen(gTrackPaths[t], "rb");
             if (f) {
                 fclose(f);
                 gTrackExists[t] = 1;
                 gTrackCount++;
+                foundRoot = p;
                 break;
             }
         }
     }
 
     // Preload A.mp3 (attack alert) & Y.mp3 (order confirm) even if there are no music tracks
-    preload_sfx_slot(SFX_ATTACK, "a", "A");
-    preload_sfx_slot(SFX_ORDER,  "y", "Y");
+    preload_sfx_slot(SFX_ATTACK, "a", "A", foundRoot);
+    preload_sfx_slot(SFX_ORDER,  "y", "Y", foundRoot);
 
     uint8_t hasSfx = (gSfx[0].samples != NULL || gSfx[1].samples != NULL) ? 1 : 0;
     if (gTrackCount == 0 && !hasSfx) return;
