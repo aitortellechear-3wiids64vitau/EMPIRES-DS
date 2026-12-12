@@ -388,12 +388,13 @@ fail:
 
 static FILE *open_sd_texture(const char *filename) {
     char path[96];
-    const char *prefixes[3] = {
+    const char *prefixes[4] = {
         "sd:/EMPDS/textures/",
         "fat:/EMPDS/textures/",
+        "EMPDS/textures/",
         "/EMPDS/textures/"
     };
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         snprintf(path, sizeof(path), "%s%s", prefixes[i], filename);
         FILE *f = fopen(path, "rb");
         if (f) return f;
@@ -401,11 +402,17 @@ static FILE *open_sd_texture(const char *filename) {
     return NULL;
 }
 
+uint8_t textures_ensure_fat(void) {
+    if (!gFatOk) {
+        gFatOk = fatInitDefault() ? 1 : 0;
+    }
+    return gFatOk;
+}
+
 void textures_init(void) {
     memset(gTextures, 0, sizeof(gTextures));
     gLoadedCount = 0;
-    gFatOk = fatInitDefault() ? 1 : 0;
-    if (!gFatOk) return;
+    if (!textures_ensure_fat()) return;
 
     for (int i = 0; i < TEX_SLOT_COUNT; i++) {
         FILE *f = open_sd_texture(TEX_FILENAMES[i]);

@@ -276,10 +276,10 @@ static void draw_unit_sprite(u16 *fb, const Unit *u, int sx, int sy) {
 }
 
 static void draw_pause_overlay(const GameState *g, u16 *fb) {
-    fill_rect(fb, 36, 18, 184, 158, C15(14, 20, 32));
-    draw_rect(fb, 36, 18, 184, 158, C15(230, 185, 70));
-    draw_rect(fb, 38, 20, 180, 154, C15(85, 115, 160));
-    draw_text(fb, 94, 25, "MENU PAUSA", C15(255, 220, 95));
+    fill_rect(fb, 36, 16, 184, 170, C15(14, 20, 32));
+    draw_rect(fb, 36, 16, 184, 170, C15(230, 185, 70));
+    draw_rect(fb, 38, 18, 180, 166, C15(85, 115, 160));
+    draw_text(fb, 94, 23, "MENU PAUSA", C15(255, 220, 95));
 
     char musMuteLbl[32];
     char musTrackLbl[32];
@@ -303,6 +303,11 @@ static void draw_pause_overlay(const GameState *g, u16 *fb) {
         fill_rect(fb, 46, y, 164, 16, bg);
         draw_rect(fb, 46, y, 164, 16, brd);
         draw_text(fb, 52, y + 5, items[i], sel ? C15(255, 245, 175) : C15(205, 220, 238));
+    }
+
+    if (g->statusTimer > 0 && g->statusMsg[0]) {
+        fill_rect(fb, 46, 171, 164, 11, C15(20, 48, 34));
+        draw_text(fb, 50, 173, g->statusMsg, C15(135, 250, 155));
     }
 }
 
@@ -530,6 +535,10 @@ static void draw_res_icon(u16 *fb, int x, int y, int kind) {
 static u16 gMiniCache[72 * 72];
 static int32_t gMiniCacheFrame = -999;
 
+void render_invalidate_minimap(void) {
+    gMiniCacheFrame = -999;
+}
+
 static void refresh_minimap_cache(const GameState *g) {
     u16 bg16 = C15(8, 12, 18);
     for (int i = 0; i < 72 * 72; i++) gMiniCache[i] = bg16;
@@ -683,6 +692,11 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     draw_btn(fb, 126, 164, 60, 24, "OBRA",  C15(68, 56, 36), C15(210, 170, 85));
     draw_btn(fb, 190, 164, 64, 24, "X:PANT",C15(34, 72, 124),C15(100, 175, 255));
 
+    if (g->statusTimer > 0 && g->statusMsg[0] && !g->paused) {
+        fill_rect(fb, 84, 144, 166, 12, C15(16, 28, 42));
+        draw_text(fb, 88, 146, g->statusMsg, C15(255, 235, 130));
+    }
+
     if (g->paused) {
         draw_pause_overlay(g, fb);
     }
@@ -762,7 +776,11 @@ void render_menu_top(const GameState *g, u16 *fb) {
         draw_text(fb, 22, ry + 1, line, isSel ? C15(255, 235, 115) : C15(180, 195, 215));
     }
 
-    draw_text(fb, 26, 168, "X: PANTALLA   A/START: OK", C15(180, 210, 235));
+    if (g->statusTimer > 0 && g->statusMsg[0]) {
+        draw_text(fb, 26, 168, g->statusMsg, C15(255, 235, 120));
+    } else {
+        draw_text(fb, 26, 168, "X: PANTALLA   A/START: OK", C15(180, 210, 235));
+    }
 }
 
 void render_menu_bottom(const GameState *g, u16 *fb) {

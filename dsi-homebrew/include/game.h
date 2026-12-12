@@ -287,5 +287,6 @@ void render_game_screen(const GameState *g, u16 *fb);
 void render_hud_screen(const GameState *g, u16 *fb);
 void render_menu_top(const GameState *g, u16 *fb);
 void render_menu_bottom(const GameState *g, u16 *fb);
+void render_invalidate_minimap(void);
 
 #endif

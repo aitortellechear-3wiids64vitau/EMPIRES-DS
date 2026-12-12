@@ -34,7 +34,7 @@ CFLAGS		:=	-g -Wall -O2 -fno-strict-aliasing \
 
 CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS		:=	-g $(ARCH)
-LDFLAGS		:=	-specs=ds_arm9.specs -g -Wl,-Map,$(notdir $*.map)
+LDFLAGS		:=	-specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
 LIBDIRS		:=	$(LIBNDS)
 ifneq ($(strip $(CALICO)),)
@@ -46,9 +46,6 @@ endif
 ifneq ($(wildcard $(DEVKITPRO)/libfat),)
 LIBDIRS		+=	$(DEVKITPRO)/libfat
 endif
-ifneq ($(wildcard $(DEVKITPRO)/maxmod),)
-LIBDIRS		+=	$(DEVKITPRO)/maxmod
-endif
 ifneq ($(wildcard $(DEVKITPRO)/portlibs/nds),)
 LIBDIRS		+=	$(DEVKITPRO)/portlibs/nds
 endif
@@ -56,7 +53,7 @@ ifneq ($(wildcard $(DEVKITPRO)/portlibs/armv5te),)
 LIBDIRS		+=	$(DEVKITPRO)/portlibs/armv5te
 endif
 
-LIBS		:=	-ldswifi9 -lmm9
+LIBS		:=	-ldswifi9
 ifneq ($(wildcard $(DEVKITPRO)/portlibs/nds/lib/libmad.a)$(wildcard $(DEVKITPRO)/portlibs/armv5te/lib/libmad.a),)
 LIBS		+=	-lmad
 CFLAGS		+=	-DHAVE_LIBMAD

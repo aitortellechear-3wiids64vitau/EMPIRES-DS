@@ -2,6 +2,7 @@
 #include "png_loader.h"
 #include "music.h"
 #include <sys/stat.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -353,6 +354,7 @@ void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t se
         setup_base(g, FACTION_AI2, (CivId)((p1Civ + 6) % CIV_COUNT), 50, 50);
     }
 
+    render_invalidate_minimap();
     update_fog_and_pop(g);
     game_center_on_tc(g);
     game_set_status(g, g->lan.state == LAN_PLAYING ? "LAN CONECTADO!" : "A CONQUISTAR!");
@@ -815,6 +817,7 @@ static void step_ai(GameState *g, uint8_t owner) {
 
 #define SAVE_MAGIC 0x56534D45u // "EMSV"
 #define SAVE_VERSION 1u
+#define SAVE_PATH_COUNT 7
 
 typedef struct {
     uint32_t magic;
@@ -835,89 +838,147 @@ typedef struct {
     Projectile proj[MAX_PROJ];
 } SaveFileV1;
 
-static const char *SAVE_PATHS[3] = {
+static const char *SAVE_PATHS[SAVE_PATH_COUNT] = {
     "sd:/EMPDS/save.bin",
     "fat:/EMPDS/save.bin",
-    "/EMPDS/save.bin"
+    "EMPDS/save.bin",
+    "/EMPDS/save.bin",
+    "sd:/empires_save.bin",
+    "fat:/empires_save.bin",
+    "empires_save.bin"
 };
 
+static int write_all_chunks(FILE *f, const void *buf, size_t totalBytes) {
+    const uint8_t *p = (const uint8_t *)buf;
+    size_t written = 0;
+    while (written < totalBytes) {
+        size_t chunk = totalBytes - written;
+        if (chunk > 4096) chunk = 4096;
+        size_t w = fwrite(p + written, 1, chunk, f);
+        if (w == 0) return 0;
+        written += w;
+    }
+    return (fflush(f) == 0) ? 1 : 0;
+}
+
+static int read_all_chunks(FILE *f, void *buf, size_t totalBytes) {
+    uint8_t *p = (uint8_t *)buf;
+    size_t got = 0;
+    while (got < totalBytes) {
+        size_t chunk = totalBytes - got;
+        if (chunk > 4096) chunk = 4096;
+        size_t r = fread(p + got, 1, chunk, f);
+        if (r == 0) return 0;
+        got += r;
+    }
+    return 1;
+}
+
 uint8_t game_check_save_exists(void) {
-    if (!textures_fat_ok()) return 0;
-    for (int i = 0; i < 3; i++) {
+    if (!textures_ensure_fat()) return 0;
+    for (int i = 0; i < SAVE_PATH_COUNT; i++) {
         FILE *f = fopen(SAVE_PATHS[i], "rb");
         if (f) {
-            uint32_t magic = 0;
-            size_t r = fread(&magic, sizeof(magic), 1, f);
+            uint32_t hdr[2] = {0, 0};
+            size_t r = fread(hdr, sizeof(uint32_t), 2, f);
             fclose(f);
-            if (r == 1 && magic == SAVE_MAGIC) return 1;
+            if (r == 2 && hdr[0] == SAVE_MAGIC && hdr[1] == SAVE_VERSION) return 1;
         }
     }
     return 0;
 }
 
 uint8_t game_save_sd(GameState *g) {
-    if (!textures_fat_ok()) {
+    if (!textures_ensure_fat()) {
         game_set_status(g, "SIN TARJETA SD");
         return 0;
     }
+
+    SaveFileV1 *sv = (SaveFileV1 *)calloc(1, sizeof(SaveFileV1));
+    if (!sv) {
+        game_set_status(g, "SIN MEMORIA SAVE");
+        return 0;
+    }
+
     mkdir("sd:/EMPDS", 0777);
     mkdir("fat:/EMPDS", 0777);
+    mkdir("EMPDS", 0777);
     mkdir("/EMPDS", 0777);
 
-    static SaveFileV1 sv;
-    memset(&sv, 0, sizeof(sv));
-    sv.magic = SAVE_MAGIC;
-    sv.version = SAVE_VERSION;
-    sv.rivalCount = g->rivalCount;
-    sv.localFaction = g->localFaction;
-    sv.menuCiv = g->menuCiv;
-    sv.touchActionMode = g->touchActionMode;
-    sv.camX = g->camX;
-    sv.camY = g->camY;
-    sv.frameCount = g->frameCount;
-    memcpy(sv.tiles, g->tiles, sizeof(sv.tiles));
-    memcpy(sv.resLeft, g->resLeft, sizeof(sv.resLeft));
-    memcpy(sv.fog, g->fog, sizeof(sv.fog));
-    memcpy(sv.factions, g->factions, sizeof(sv.factions));
-    memcpy(sv.units, g->units, sizeof(sv.units));
-    memcpy(sv.buildings, g->buildings, sizeof(sv.buildings));
-    memcpy(sv.proj, g->proj, sizeof(sv.proj));
+    sv->magic = SAVE_MAGIC;
+    sv->version = SAVE_VERSION;
+    sv->rivalCount = g->rivalCount;
+    sv->localFaction = g->localFaction;
+    sv->menuCiv = g->menuCiv;
+    sv->touchActionMode = g->touchActionMode;
+    sv->camX = g->camX;
+    sv->camY = g->camY;
+    sv->frameCount = g->frameCount;
+    memcpy(sv->tiles, g->tiles, sizeof(sv->tiles));
+    memcpy(sv->resLeft, g->resLeft, sizeof(sv->resLeft));
+    memcpy(sv->fog, g->fog, sizeof(sv->fog));
+    memcpy(sv->factions, g->factions, sizeof(sv->factions));
+    memcpy(sv->units, g->units, sizeof(sv->units));
+    memcpy(sv->buildings, g->buildings, sizeof(sv->buildings));
+    memcpy(sv->proj, g->proj, sizeof(sv->proj));
 
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < SAVE_PATH_COUNT; i++) {
         FILE *f = fopen(SAVE_PATHS[i], "wb");
-        if (f) {
-            size_t w = fwrite(&sv, sizeof(sv), 1, f);
-            fclose(f);
-            if (w == 1) {
-                g->hasSaveFile = 1;
-                game_set_status(g, "PARTIDA GUARDADA!");
-                return 1;
+        if (!f) continue;
+        int ok = write_all_chunks(f, sv, sizeof(SaveFileV1));
+        fclose(f);
+        if (ok) {
+            // Verify header persisted cleanly to SD
+            FILE *vf = fopen(SAVE_PATHS[i], "rb");
+            if (vf) {
+                uint32_t hdr[2] = {0, 0};
+                size_t vr = fread(hdr, sizeof(uint32_t), 2, vf);
+                fclose(vf);
+                if (vr == 2 && hdr[0] == SAVE_MAGIC && hdr[1] == SAVE_VERSION) {
+                    free(sv);
+                    g->hasSaveFile = 1;
+                    game_set_status(g, "PARTIDA GUARDADA!");
+                    g->statusTimer = 180;
+                    return 1;
+                }
             }
         }
     }
-    game_set_status(g, "ERROR AL GUARDAR");
+
+    free(sv);
+    game_set_status(g, "ERROR AL GUARDAR SD");
     return 0;
 }
 
 uint8_t game_load_sd(GameState *g) {
-    if (!textures_fat_ok()) {
+    if (!textures_ensure_fat()) {
         game_set_status(g, "SIN TARJETA SD");
         return 0;
     }
-    static SaveFileV1 sv;
-    FILE *f = NULL;
-    for (int i = 0; i < 3; i++) {
-        f = fopen(SAVE_PATHS[i], "rb");
-        if (f) break;
-    }
-    if (!f) {
-        game_set_status(g, "NO HAY PARTIDA SD");
+
+    SaveFileV1 *sv = (SaveFileV1 *)calloc(1, sizeof(SaveFileV1));
+    if (!sv) {
+        game_set_status(g, "SIN MEMORIA CARGA");
         return 0;
     }
-    size_t r = fread(&sv, sizeof(sv), 1, f);
-    fclose(f);
-    if (r != 1 || sv.magic != SAVE_MAGIC || sv.version != SAVE_VERSION) {
-        game_set_status(g, "ARCHIVO INVALIDO");
+
+    int loadedOk = 0;
+    int foundAny = 0;
+    for (int i = 0; i < SAVE_PATH_COUNT; i++) {
+        FILE *f = fopen(SAVE_PATHS[i], "rb");
+        if (!f) continue;
+        foundAny = 1;
+        int ok = read_all_chunks(f, sv, sizeof(SaveFileV1));
+        fclose(f);
+        if (ok && sv->magic == SAVE_MAGIC && sv->version == SAVE_VERSION) {
+            loadedOk = 1;
+            break;
+        }
+    }
+
+    if (!loadedOk) {
+        free(sv);
+        game_set_status(g, foundAny ? "ARCHIVO INVALIDO" : "NO HAY PARTIDA SD");
         return 0;
     }
 
@@ -935,21 +996,41 @@ uint8_t game_load_sd(GameState *g) {
     g->cursorX = DS_W / 2;
     g->cursorY = DS_H / 2;
 
-    g->rivalCount = sv.rivalCount;
-    g->localFaction = sv.localFaction;
-    g->menuCiv = sv.menuCiv;
-    g->touchActionMode = sv.touchActionMode;
-    g->camX = sv.camX;
-    g->camY = sv.camY;
-    g->frameCount = sv.frameCount;
-    memcpy(g->tiles, sv.tiles, sizeof(g->tiles));
-    memcpy(g->resLeft, sv.resLeft, sizeof(g->resLeft));
-    memcpy(g->fog, sv.fog, sizeof(g->fog));
-    memcpy(g->factions, sv.factions, sizeof(g->factions));
-    memcpy(g->units, sv.units, sizeof(g->units));
-    memcpy(g->buildings, sv.buildings, sizeof(g->buildings));
-    memcpy(g->proj, sv.proj, sizeof(g->proj));
+    g->rivalCount = sv->rivalCount <= 2 ? sv->rivalCount : 1;
+    g->localFaction = sv->localFaction < 3 ? sv->localFaction : FACTION_PLAYER;
+    g->menuCiv = (CivId)((int)sv->menuCiv % CIV_COUNT);
+    g->touchActionMode = sv->touchActionMode ? 1 : 0;
+    g->camX = sv->camX;
+    g->camY = sv->camY;
+    g->frameCount = sv->frameCount;
+    memcpy(g->tiles, sv->tiles, sizeof(g->tiles));
+    memcpy(g->resLeft, sv->resLeft, sizeof(g->resLeft));
+    memcpy(g->fog, sv->fog, sizeof(g->fog));
+    memcpy(g->factions, sv->factions, sizeof(g->factions));
+    memcpy(g->units, sv->units, sizeof(g->units));
+    memcpy(g->buildings, sv->buildings, sizeof(g->buildings));
+    memcpy(g->proj, sv->proj, sizeof(g->proj));
+    free(sv);
 
+    for (int f = 0; f < 3; f++) {
+        g->factions[f].civ = (CivId)((int)g->factions[f].civ % CIV_COUNT);
+        if ((int)g->factions[f].age > AGE_IMPERIAL) g->factions[f].age = AGE_DARK;
+    }
+    for (int i = 0; i < MAX_UNITS; i++) {
+        if (!g->units[i].active) continue;
+        if (g->units[i].owner >= 3 || g->units[i].type >= UNIT_TYPE_COUNT) {
+            g->units[i].active = 0;
+        }
+    }
+    for (int i = 0; i < MAX_BUILDINGS; i++) {
+        if (!g->buildings[i].active) continue;
+        if (g->buildings[i].owner >= 3 || g->buildings[i].type >= BLD_TYPE_COUNT) {
+            g->buildings[i].active = 0;
+        }
+    }
+
+    render_invalidate_minimap();
+    update_fog_and_pop(g);
     game_set_status(g, "PARTIDA CARGADA!");
     return 1;
 }

@@ -1,6 +1,7 @@
 #include "music.h"
+#include "png_loader.h"
 #include <nds.h>
-#include <maxmod9.h>
+#include <nds/arm9/sound.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,18 +10,22 @@
 #include <mad.h>
 #endif
 
-#define MUSIC_RING_SAMPLES 32768
-#define MUSIC_STREAM_RATE  22050
-#define MP3_STREAM_CHUNK   8192
-#define MAX_RAM_TRACK_BYTES (3u * 1024u * 1024u)
-#define MAX_TRACKS 6
+// Exact crystal-locked sample rate: 16,756,991 Hz / 1024 = 16,364.249 Hz
+// Matches ARM9 TIMER2 (/1024 = 32,728.498 Hz = 2.000x sample clock) with zero drift!
+#define MUSIC_STREAM_RATE   16364
+#define MUSIC_RING_SAMPLES  16384
+#define MUSIC_HALF_SAMPLES  (MUSIC_RING_SAMPLES / 2)
+#define MUSIC_STAGE_SAMPLES 8192
+#define MP3_STREAM_CHUNK    8192
+#define MAX_RAM_TRACK_BYTES (2u * 1024u * 1024u)
+#define MAX_TRACKS          6
 
 static const char *TRACK_CANDIDATES[MAX_TRACKS] = {
     "1.wav", "2.wav", "3.wav",
     "1.mp3", "2.mp3", "3.mp3"
 };
-static const char *MUSIC_PREFIXES[3] = {
-    "sd:/EMPDS/music/", "fat:/EMPDS/music/", "/EMPDS/music/"
+static const char *MUSIC_PREFIXES[4] = {
+    "sd:/EMPDS/music/", "fat:/EMPDS/music/", "EMPDS/music/", "/EMPDS/music/"
 };
 
 typedef enum {
@@ -41,10 +46,17 @@ static uint8_t gStreamActive = 0;
 static uint8_t gAudioFailCount = 0;
 static uint32_t gMusicRng = 0x55AA1234u;
 
-static uint32_t gMmBank[32];
-static int16_t *gRingBuf = NULL;
-static volatile uint32_t gRingRead = 0;
-static volatile uint32_t gRingWrite = 0;
+static int16_t *gDmaBuf = NULL;
+static int16_t *gStageBuf = NULL;
+static uint32_t gStageRead = 0;
+static uint32_t gStageWrite = 0;
+
+static int gSoundCh = -1;
+static uint16_t gLastTimer2 = 0;
+static uint32_t gTickAccum = 0;
+static uint8_t gPlayingHalf = 0;
+static int8_t gFillHalf = -1;
+static uint32_t gFillPos = 0;
 
 // Optional RAM preload buffer on DSi 16MB
 static uint8_t *gRamBuf = NULL;
@@ -72,21 +84,30 @@ static int16_t gMp3PrevSample = 0;
 static uint16_t gMp3BadFrames = 0;
 #endif
 
-static uint32_t ring_used(void) {
-    uint32_t r = gRingRead, w = gRingWrite;
-    return (w >= r) ? (w - r) : (MUSIC_RING_SAMPLES - r + w);
+static uint32_t stage_used(void) {
+    return (gStageWrite >= gStageRead)
+        ? (gStageWrite - gStageRead)
+        : (MUSIC_STAGE_SAMPLES - gStageRead + gStageWrite);
 }
 
-static uint32_t ring_free_space(void) {
-    return (MUSIC_RING_SAMPLES - 1) - ring_used();
+static uint32_t stage_free_space(void) {
+    return (MUSIC_STAGE_SAMPLES - 1u) - stage_used();
 }
 
-static inline void ring_push(int16_t s) {
-    uint32_t next = (gRingWrite + 1u) % MUSIC_RING_SAMPLES;
-    if (next != gRingRead) {
-        gRingBuf[gRingWrite] = s;
-        gRingWrite = next;
+static inline void stage_push(int16_t s) {
+    if (!gStageBuf) return;
+    uint32_t next = (gStageWrite + 1u) % MUSIC_STAGE_SAMPLES;
+    if (next != gStageRead) {
+        gStageBuf[gStageWrite] = s;
+        gStageWrite = next;
     }
+}
+
+static inline int16_t stage_pop(void) {
+    if (!gStageBuf || gStageRead == gStageWrite) return 0;
+    int16_t s = gStageBuf[gStageRead];
+    gStageRead = (gStageRead + 1u) % MUSIC_STAGE_SAMPLES;
+    return s;
 }
 
 static uint32_t read_le32(const uint8_t *p) {
@@ -222,9 +243,8 @@ static int init_wav_header(void) {
     return 1;
 }
 
-// Returns 1 if track finished or failed (non-recursive!)
 static int decode_wav_fill(int targetSamples) {
-    if (gCurKind != TRACK_WAV || !gRingBuf) return 1;
+    if (gCurKind != TRACK_WAV || !gStageBuf) return 1;
     if (gWavDataLeft == 0) return 1;
 
     uint32_t stepFp = (gWavRate << 12) / MUSIC_STREAM_RATE;
@@ -233,7 +253,7 @@ static int decode_wav_fill(int targetSamples) {
 
     int pushed = 0;
     uint8_t tmp[512];
-    while (pushed < targetSamples && ring_free_space() > 64 && gWavDataLeft >= (size_t)bytesPerFrame) {
+    while (pushed < targetSamples && stage_free_space() > 64 && gWavDataLeft >= (size_t)bytesPerFrame) {
         size_t want = sizeof(tmp) - (sizeof(tmp) % (size_t)bytesPerFrame);
         if (want > gWavDataLeft) want = gWavDataLeft - (gWavDataLeft % (size_t)bytesPerFrame);
         if (want == 0) break;
@@ -257,9 +277,9 @@ static int decode_wav_fill(int targetSamples) {
                 if (gWavChannels == 2) s = (s + (((int32_t)p[1] - 128) << 8)) >> 1;
             }
 
-            while (gWavPhase < (1u << 12) && ring_free_space() > 2) {
+            while (gWavPhase < (1u << 12) && stage_free_space() > 2) {
                 int32_t interp = gWavLast + (((s - gWavLast) * (int32_t)gWavPhase) >> 12);
-                ring_push((int16_t)interp);
+                stage_push((int16_t)interp);
                 pushed++;
                 gWavPhase += stepFp;
             }
@@ -267,21 +287,17 @@ static int decode_wav_fill(int targetSamples) {
             gWavLast = (int16_t)s;
         }
     }
-
     return (gWavDataLeft < (size_t)bytesPerFrame) ? 1 : 0;
 }
 
 #ifdef HAVE_LIBMAD
-// Returns 1 if track finished or failed (non-recursive!)
 static int decode_mp3_fill(int maxFrames) {
-    if (gCurKind != TRACK_MP3 || !gMadInit || !gRingBuf) return 1;
+    if (gCurKind != TRACK_MP3 || !gMadInit || !gStageBuf) return 1;
 
-    for (int frames = 0; frames < maxFrames && ring_free_space() > 1400; frames++) {
+    for (int frames = 0; frames < maxFrames && stage_free_space() > 1400; frames++) {
         if (gMadStream.buffer == NULL || gMadStream.error == MAD_ERROR_BUFLEN) {
             if (gRamBuf) {
-                if (gRamPos >= gRamSize) {
-                    return 1;
-                }
+                if (gRamPos >= gRamSize) return 1;
                 mad_stream_buffer(&gMadStream, gRamBuf + gRamPos, (unsigned long)(gRamSize - gRamPos));
                 gRamPos = gRamSize;
                 gMadStream.error = MAD_ERROR_NONE;
@@ -293,9 +309,7 @@ static int decode_mp3_fill(int maxFrames) {
                     if (rem > 0) memmove(gMp3InBuf, gMadStream.next_frame, rem);
                 }
                 size_t rd = fread(gMp3InBuf + rem, 1, MP3_STREAM_CHUNK - rem, gTrackFile);
-                if (rd == 0) {
-                    return 1;
-                }
+                if (rd == 0) return 1;
                 mad_stream_buffer(&gMadStream, gMp3InBuf, (unsigned long)(rem + rd));
                 gMadStream.error = MAD_ERROR_NONE;
             } else {
@@ -304,9 +318,7 @@ static int decode_mp3_fill(int maxFrames) {
         }
 
         if (mad_frame_decode(&gMadFrame, &gMadStream) != 0) {
-            if (gMadStream.error == MAD_ERROR_BUFLEN) {
-                continue;
-            }
+            if (gMadStream.error == MAD_ERROR_BUFLEN) continue;
             if (MAD_RECOVERABLE(gMadStream.error)) {
                 gMp3BadFrames++;
                 if (gMp3BadFrames > 64) return 1;
@@ -324,7 +336,7 @@ static int decode_mp3_fill(int maxFrames) {
 
         uint32_t stepFp = (sr << 12) / MUSIC_STREAM_RATE;
         if (stepFp == 0) stepFp = (1u << 12);
-        uint8_t highRate = (sr >= 36000) ? 1 : 0;
+        uint8_t highRate = (sr >= 32000) ? 1 : 0;
 
         for (unsigned int i = 0; i < nsamples; i++) {
             int32_t s = mad_scale(gMadSynth.pcm.samples[0][i]);
@@ -332,9 +344,9 @@ static int decode_mp3_fill(int maxFrames) {
                 s = (s + mad_scale(gMadSynth.pcm.samples[1][i])) >> 1;
             }
             int32_t filt = highRate ? ((gMp3PrevSample + s) >> 1) : s;
-            while (gMp3Phase < (1u << 12) && ring_free_space() > 2) {
+            while (gMp3Phase < (1u << 12) && stage_free_space() > 2) {
                 int32_t interp = gMp3PrevSample + (((filt - gMp3PrevSample) * (int32_t)gMp3Phase) >> 12);
-                ring_push((int16_t)interp);
+                stage_push((int16_t)interp);
                 gMp3Phase += stepFp;
             }
             gMp3Phase -= (1u << 12);
@@ -423,32 +435,92 @@ static void open_random_track(void) {
     }
 }
 
-static mm_word music_stream_cb(mm_word length, mm_addr dest, mm_stream_formats format) {
-    (void)format;
-    int16_t *out = (int16_t *)dest;
-    if (gMuted || gPaused || !gRingBuf) {
-        memset(out, 0, length * sizeof(int16_t));
-        return length;
+static void pump_decoder(int maxSteps) {
+    if (gAudioFailCount >= 6 || gCurKind == TRACK_NONE) return;
+    int ended = 0;
+    if (gCurKind == TRACK_WAV) {
+        ended = decode_wav_fill(maxSteps * 512);
     }
-    for (mm_word i = 0; i < length; i++) {
-        if (gRingRead != gRingWrite) {
-            out[i] = gRingBuf[gRingRead];
-            gRingRead = (gRingRead + 1u) % MUSIC_RING_SAMPLES;
+#ifdef HAVE_LIBMAD
+    else if (gCurKind == TRACK_MP3) {
+        ended = decode_mp3_fill(maxSteps);
+    }
+#endif
+    else {
+        ended = 1;
+    }
+
+    if (ended) {
+        gAudioFailCount++;
+        if (gAudioFailCount < 6) {
+            open_random_track();
         } else {
-            out[i] = 0;
+            close_current_track();
         }
     }
-    return length;
+}
+
+static void fill_dma_slice(int halfIdx, uint32_t offset, uint32_t count) {
+    int16_t *dst = &gDmaBuf[halfIdx * MUSIC_HALF_SAMPLES + offset];
+    for (uint32_t i = 0; i < count; i++) {
+        if (stage_used() == 0 && gCurKind != TRACK_NONE && gAudioFailCount < 6) {
+            pump_decoder(2);
+        }
+        dst[i] = stage_pop();
+    }
+    DC_FlushRange(dst, count * sizeof(int16_t));
+}
+
+static void start_hw_playback(void) {
+    if (gSoundCh >= 0) {
+        soundKill(gSoundCh);
+        gSoundCh = -1;
+    }
+    TIMER2_CR = 0;
+    gStageRead = gStageWrite = 0;
+    memset(gDmaBuf, 0, MUSIC_RING_SAMPLES * sizeof(int16_t));
+
+    // Pre-fill both halves before starting hardware DMA loop
+    for (uint32_t pos = 0; pos < MUSIC_HALF_SAMPLES; pos += 1024) {
+        fill_dma_slice(0, pos, 1024);
+    }
+    for (uint32_t pos = 0; pos < MUSIC_HALF_SAMPLES; pos += 1024) {
+        fill_dma_slice(1, pos, 1024);
+    }
+
+    gPlayingHalf = 0;
+    gFillHalf = -1;
+    gFillPos = 0;
+    gTickAccum = 0;
+    TIMER2_DATA = 0;
+    TIMER2_CR = TIMER_ENABLE | TIMER_DIV_1024;
+    gLastTimer2 = TIMER2_DATA;
+
+    gSoundCh = soundPlaySample(
+        gDmaBuf,
+        SoundFormat_16Bit,
+        MUSIC_RING_SAMPLES * sizeof(int16_t),
+        MUSIC_STREAM_RATE,
+        gMuted ? 0 : 110,
+        64,
+        true,
+        0
+    );
+    gStreamActive = (gSoundCh >= 0) ? 1 : 0;
 }
 
 void music_init(uint32_t seed) {
     gMusicRng = seed ? seed : 0x55AA1234u;
     gTrackCount = 0;
     gAudioFailCount = 0;
+    gStreamActive = 0;
+    gSoundCh = -1;
     memset(gTrackExists, 0, sizeof(gTrackExists));
 
+    if (!textures_ensure_fat()) return;
+
     for (int t = 0; t < MAX_TRACKS; t++) {
-        for (int p = 0; p < 3; p++) {
+        for (int p = 0; p < 4; p++) {
             snprintf(gTrackPaths[t], sizeof(gTrackPaths[t]), "%s%s", MUSIC_PREFIXES[p], TRACK_CANDIDATES[t]);
             FILE *f = fopen(gTrackPaths[t], "rb");
             if (f) {
@@ -462,78 +534,86 @@ void music_init(uint32_t seed) {
 
     if (gTrackCount == 0) return;
 
-    gRingBuf = (int16_t *)calloc(MUSIC_RING_SAMPLES, sizeof(int16_t));
-    if (!gRingBuf) return;
+    gDmaBuf = (int16_t *)calloc(MUSIC_RING_SAMPLES, sizeof(int16_t));
+    gStageBuf = (int16_t *)calloc(MUSIC_STAGE_SAMPLES, sizeof(int16_t));
+    if (!gDmaBuf || !gStageBuf) return;
 
 #ifdef HAVE_LIBMAD
-    gMp3InBuf = (uint8_t *)malloc(MP3_STREAM_CHUNK);
+    if (!gMp3InBuf) {
+        gMp3InBuf = (uint8_t *)malloc(MP3_STREAM_CHUNK);
+    }
 #endif
 
-    open_random_track();
-
     soundEnable();
-    memset(gMmBank, 0, sizeof(gMmBank));
-
-    mm_ds_system sys;
-    memset(&sys, 0, sizeof(sys));
-    sys.mod_count = 0;
-    sys.samp_count = 0;
-    sys.mem_bank = (mm_addr)gMmBank;
-    sys.fifo_channel = 3; // Maxmod FIFO channel
-    mmInit(&sys);
-
-    mm_stream st;
-    memset(&st, 0, sizeof(st));
-    st.sampling_rate = MUSIC_STREAM_RATE;
-    st.buffer_length = 2048;
-    st.callback = music_stream_cb;
-    st.format = MM_STREAM_16BIT_MONO;
-    st.timer = MM_TIMER0;
-    st.manual = 1;
-    mmStreamOpen(&st);
-    gStreamActive = 1;
+    open_random_track();
+    if (gCurKind != TRACK_NONE) {
+        start_hw_playback();
+    }
 }
 
 void music_update(void) {
-    if (!gStreamActive) return;
-    if (!gMuted && !gPaused && ring_used() < 16384 && gAudioFailCount < 6) {
-        int ended = 0;
-        if (gCurKind == TRACK_WAV) {
-            ended = decode_wav_fill(1024);
-        }
-#ifdef HAVE_LIBMAD
-        else if (gCurKind == TRACK_MP3) {
-            ended = decode_mp3_fill(2);
-        }
-#endif
-        else {
-            ended = 1;
-        }
-        if (ended) {
-            gAudioFailCount++;
-            if (gAudioFailCount < 6) {
-                open_random_track();
-            } else {
-                close_current_track();
-            }
+    if (!gStreamActive || gSoundCh < 0 || !gDmaBuf) return;
+    if (gPaused || gMuted) return;
+
+    // Top up software decode queue incrementally (1 MP3 frame / 512 WAV samples)
+    if (stage_used() < (MUSIC_STAGE_SAMPLES - 2048)) {
+        pump_decoder(1);
+    }
+
+    uint16_t now = TIMER2_DATA;
+    gTickAccum += (uint16_t)(now - gLastTimer2);
+    gLastTimer2 = now;
+
+    uint32_t hwSamples = gTickAccum >> 1;
+    uint8_t hwHalf = (uint8_t)((hwSamples / MUSIC_HALF_SAMPLES) & 1u);
+
+    if (hwHalf != gPlayingHalf) {
+        gFillHalf = (int8_t)gPlayingHalf;
+        gFillPos = 0;
+        gPlayingHalf = hwHalf;
+    }
+
+    if (gFillHalf >= 0 && gFillPos < MUSIC_HALF_SAMPLES) {
+        uint32_t chunk = MUSIC_HALF_SAMPLES - gFillPos;
+        if (chunk > 1024) chunk = 1024;
+        fill_dma_slice(gFillHalf, gFillPos, chunk);
+        gFillPos += chunk;
+        if (gFillPos >= MUSIC_HALF_SAMPLES) {
+            gFillHalf = -1;
         }
     }
-    mmStreamUpdate();
 }
 
 void music_set_paused(uint8_t paused) {
-    gPaused = paused;
+    uint8_t next = paused ? 1 : 0;
+    if (next == gPaused) return;
+    gPaused = next;
+    if (gSoundCh >= 0) {
+        if (gPaused) {
+            soundPause(gSoundCh);
+            TIMER2_CR = 0;
+        } else {
+            gLastTimer2 = TIMER2_DATA;
+            TIMER2_CR = TIMER_ENABLE | TIMER_DIV_1024;
+            soundResume(gSoundCh);
+        }
+    }
 }
 
 void music_toggle_mute(void) {
     gMuted = !gMuted;
+    if (gSoundCh >= 0) {
+        soundSetVolume(gSoundCh, gMuted ? 0 : 110);
+    }
 }
 
 void music_next_random(void) {
-    if (gTrackCount > 0) {
+    if (gTrackCount > 0 && gDmaBuf && gStageBuf) {
         gAudioFailCount = 0;
-        gRingRead = gRingWrite = 0;
         open_random_track();
+        if (gCurKind != TRACK_NONE) {
+            start_hw_playback();
+        }
     }
 }
 

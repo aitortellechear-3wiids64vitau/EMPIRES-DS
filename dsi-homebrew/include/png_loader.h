@@ -44,6 +44,7 @@ void textures_init(void);
 void textures_free(void);
 int textures_loaded_count(void);
 uint8_t textures_fat_ok(void);
+uint8_t textures_ensure_fat(void);
 const SDTexture *textures_get(TexSlot slot);
 
 #endif

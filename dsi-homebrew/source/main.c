@@ -13,6 +13,7 @@ int main(void) {
         setCpuClock(true);
     }
 
+    powerOn(POWER_ALL_2D);
     lcdMainOnTop();
 
     videoSetMode(MODE_5_2D);
@@ -25,7 +26,7 @@ int main(void) {
     int bgSub = bgInitSub(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
     u16 *subGfx = bgGetGfxPtr(bgSub);
 
-    // Clear VRAM immediately so uninitialized blue/green squares never appear
+    // Clear VRAM immediately so uninitialized pixels never appear
     memset(mainGfx, 0, 256 * 256 * sizeof(u16));
     memset(subGfx, 0, 256 * 256 * sizeof(u16));
     swiWaitForVBlank();
@@ -41,9 +42,23 @@ int main(void) {
     }
 
     gameState->isDsiHardware = isDsi;
+    game_init_menu(gameState);
+    game_set_status(gameState, "CARGANDO SD...");
+
+    // Render and display Frame 1 immediately BEFORE touching SD/Audio hardware
+    render_menu_top(gameState, mainFb);
+    render_menu_bottom(gameState, subFb);
+    swiWaitForVBlank();
+    DC_FlushRange(mainFb, DS_W * DS_H * sizeof(u16));
+    dmaCopyWords(3, mainFb, mainGfx, DS_W * DS_H * sizeof(u16));
+    DC_FlushRange(subFb, DS_W * DS_H * sizeof(u16));
+    dmaCopyWords(3, subFb, subGfx, DS_W * DS_H * sizeof(u16));
+
+    // Mount SD, load optional textures/music, and check existing save file
     textures_init();
     music_init(0xA5A51234u ^ (uint32_t)TIMER0_DATA);
-    game_init_menu(gameState);
+    gameState->hasSaveFile = game_check_save_exists();
+    game_set_status(gameState, textures_fat_ok() ? "SD LISTA" : "MODO SIN SD");
 
     touchPosition touch = {0};
 
@@ -83,10 +98,10 @@ int main(void) {
 
         swiWaitForVBlank();
         DC_FlushRange(mainFb, DS_W * DS_H * sizeof(u16));
-        dmaCopy(mainFb, mainGfx, DS_W * DS_H * sizeof(u16));
+        dmaCopyWords(3, mainFb, mainGfx, DS_W * DS_H * sizeof(u16));
         if (redrawSub) {
             DC_FlushRange(subFb, DS_W * DS_H * sizeof(u16));
-            dmaCopy(subFb, subGfx, DS_W * DS_H * sizeof(u16));
+            dmaCopyWords(3, subFb, subGfx, DS_W * DS_H * sizeof(u16));
         }
     }
 
