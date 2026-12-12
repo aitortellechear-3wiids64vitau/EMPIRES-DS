@@ -491,7 +491,7 @@ void music_init(uint32_t seed) {
     sys.mod_count = 0;
     sys.samp_count = 0;
     sys.mem_bank = (mm_addr)gMmBank;
-    sys.fifo_channel = FIFO_MAXMOD;
+    sys.fifo_channel = 3; // Maxmod FIFO channel
     mmInit(&sys);
 
     mm_stream st;
