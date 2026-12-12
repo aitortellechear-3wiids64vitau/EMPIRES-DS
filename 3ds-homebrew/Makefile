@@ -25,9 +25,9 @@ APP_AUTHOR		:= Empires DS
 #---------------------------------------------------------------------------------
 # Options for code generation
 #---------------------------------------------------------------------------------
-ARCH	:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard
+ARCH	:=	-march=armv6k -mtune=mpcore
 
-CFLAGS	:=	-g -Wall -O2 -mword-relocations -mtp=soft \
+CFLAGS	:=	-g -Wall -O2 -mword-relocations -mfloat-abi=hard -mtp=soft \
 			-ffunction-sections -fdata-sections \
 			$(ARCH) $(INCLUDE) -D__3DS__
 
