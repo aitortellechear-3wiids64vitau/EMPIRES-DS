@@ -95,7 +95,7 @@ static int power_cb(int notifyId, int notifyCount, int powerInfo, void *common) 
     (void)common;
     if (powerInfo & (SCE_POWER_CB_APP_SUSPEND | SCE_POWER_CB_SYSTEM_SUSPEND)) {
         music_set_paused(1);
-    } else if (powerInfo & (SCE_POWER_CB_APP_RESUME | SCE_POWER_CB_SYSTEM_RESUMED)) {
+    } else if (powerInfo & (SCE_POWER_CB_APP_RESUME | SCE_POWER_CB_SYSTEM_RESUME)) {
         music_set_paused(0);
     }
     return 0;
