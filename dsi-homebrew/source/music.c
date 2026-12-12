@@ -11,7 +11,7 @@
 #endif
 
 // Exact crystal-locked sample rate: 16,756,991 Hz / 1024 = 16,364.249 Hz
-// Matches ARM9 TIMER2 (/1024 = 32,728.498 Hz = 2.000x sample clock) with zero drift!
+// Matches ARM9 TIMER1 (/1024 = 32,728.498 Hz = 2.000x sample clock) with zero drift!
 #define MUSIC_STREAM_RATE   16364
 #define MUSIC_RING_SAMPLES  16384
 #define MUSIC_HALF_SAMPLES  (MUSIC_RING_SAMPLES / 2)
@@ -476,7 +476,7 @@ static void start_hw_playback(void) {
         soundKill(gSoundCh);
         gSoundCh = -1;
     }
-    TIMER2_CR = 0;
+    TIMER1_CR = 0;
     gStageRead = gStageWrite = 0;
     memset(gDmaBuf, 0, MUSIC_RING_SAMPLES * sizeof(int16_t));
 
@@ -492,9 +492,9 @@ static void start_hw_playback(void) {
     gFillHalf = -1;
     gFillPos = 0;
     gTickAccum = 0;
-    TIMER2_DATA = 0;
-    TIMER2_CR = TIMER_ENABLE | TIMER_DIV_1024;
-    gLastTimer2 = TIMER2_DATA;
+    TIMER1_DATA = 0;
+    TIMER1_CR = TIMER_ENABLE | TIMER_DIV_1024;
+    gLastTimer2 = TIMER1_DATA;
 
     gSoundCh = soundPlaySample(
         gDmaBuf,
@@ -560,7 +560,7 @@ void music_update(void) {
         pump_decoder(1);
     }
 
-    uint16_t now = TIMER2_DATA;
+    uint16_t now = TIMER1_DATA;
     gTickAccum += (uint16_t)(now - gLastTimer2);
     gLastTimer2 = now;
 
@@ -591,10 +591,10 @@ void music_set_paused(uint8_t paused) {
     if (gSoundCh >= 0) {
         if (gPaused) {
             soundPause(gSoundCh);
-            TIMER2_CR = 0;
+            TIMER1_CR = 0;
         } else {
-            gLastTimer2 = TIMER2_DATA;
-            TIMER2_CR = TIMER_ENABLE | TIMER_DIV_1024;
+            gLastTimer2 = TIMER1_DATA;
+            TIMER1_CR = TIMER_ENABLE | TIMER_DIV_1024;
             soundResume(gSoundCh);
         }
     }
