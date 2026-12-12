@@ -25,14 +25,14 @@ APP_AUTHOR		:= Empires DS
 #---------------------------------------------------------------------------------
 # Options for code generation
 #---------------------------------------------------------------------------------
-ARCH	:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+ARCH	:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard
 
-CFLAGS	:=	-g -Wall -O2 -mword-relocations \
+CFLAGS	:=	-g -Wall -O2 -mword-relocations -mtp=soft \
 			-ffunction-sections -fdata-sections \
 			$(ARCH) $(INCLUDE) -D__3DS__
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
-ASFLAGS		:= -g $(ARCH)
+ASFLAGS		:= -g $(ARCH) -mtp=soft
 LDFLAGS		=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
 LIBDIRS	:= $(CTRULIB) $(PORTLIBS)
