@@ -1,4 +1,4 @@
-name: Empires DS — Web & Nintendo DSi ROM (.nds)
+name: Empires DS — Web & Nintendo DSi Title (.dsi / .nds)
 
 on:
   push:
@@ -18,21 +18,23 @@ jobs:
       - run: bun run build
 
   dsi-homebrew:
-    name: Compilar ROM .nds (devkitARM / libnds)
+    name: Compilar Título Nintendo DSi (.dsi y .nds)
     runs-on: ubuntu-latest
     container: devkitpro/devkitarm:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Instalar libmad (MP3) para Nintendo DSi (opcional)
-        run: |
-          dkp-pacman -Sy --noconfirm nds-libmad || echo "::warning::No se pudo acceder a pkg.devkitpro.org; se compilará sin decodificador MP3 si libmad no está disponible en la imagen."
-      - name: Compilar empires-ds.nds
+      - name: Instalar libmad (MP3) para Nintendo DSi
+        run: dkp-pacman -Sy --noconfirm nds-libmad
+      - name: Compilar empires-ds.dsi y empires-ds.nds
         run: |
           make -C dsi-homebrew -j$(nproc)
-          ls -lh dsi-homebrew/empires-ds.nds
-      - name: Publicar ROM .nds como artefacto descargable
+          ls -lh dsi-homebrew/empires-ds.dsi dsi-homebrew/empires-ds.nds
+          ndstool -i dsi-homebrew/empires-ds.dsi || true
+      - name: Publicar ROMs DSi (.dsi y .nds) como artefacto
         uses: actions/upload-artifact@v4
         with:
           name: empires-ds-rom
-          path: dsi-homebrew/empires-ds.nds
+          path: |
+            dsi-homebrew/empires-ds.dsi
+            dsi-homebrew/empires-ds.nds
           if-no-files-found: error

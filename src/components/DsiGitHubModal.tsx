@@ -47,7 +47,7 @@ export const DsiGitHubModal: React.FC<DsiGitHubModalProps> = ({ onClose }) => {
             <p>• Resolución exacta 256×192 con intercambio Superior/Inferior mediante <strong>X</strong>, selección con <strong>A</strong> y 0 botones L/R.</p>
             <p>• Caballo explorador inicial, giro horizontal al caminar a la izquierda, previsualización de edificios y Modo Reposo al cerrar la consola.</p>
             <p>• Multijugador <strong>Local sin Wi-Fi (NiFi directo DS ↔ DS)</strong> además de LAN Wi-Fi UDP (puerto 47777).</p>
-            <p>• Menú de Pausa (<code>START</code>) con guardado/carga en <code>SD:/EMPDS/save.bin</code> y música MP3 aleatoria desde <code>SD:/EMPDS/music/1.mp3</code>, <code>2.mp3</code>, <code>3.mp3</code>.</p>
+            <p>• Menú de Pausa (<code>START</code>) con guardado/carga en <code>SD:/EMPDS/save.bin</code> y música aleatoria desde <code>SD:/EMPDS/music/1..3.mp3</code> o <code>.wav</code> (22050 Hz Mono).</p>
           </div>
 
           <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5 space-y-1.5">
@@ -63,7 +63,7 @@ export const DsiGitHubModal: React.FC<DsiGitHubModalProps> = ({ onClose }) => {
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sky-400 flex items-center gap-1.5">
                 <GitBranch className="w-3.5 h-3.5" />
-                <span>Subir a GitHub (compila empires-ds.nds en Actions)</span>
+                <span>Subir a GitHub (compila título DSi .dsi y .nds)</span>
               </h3>
               <button
                 onClick={handleCopy}
@@ -77,7 +77,7 @@ export const DsiGitHubModal: React.FC<DsiGitHubModalProps> = ({ onClose }) => {
               {GIT_COMMANDS}
             </pre>
             <p className="text-slate-400">
-              El repositorio incluye <code className="text-slate-200">dsi-homebrew/</code>, <code className="text-slate-200">SD_TEXTURES_GUIDE.md</code> y <code className="text-slate-200">.github/workflows/dsi-port.yml</code>, que publica <code className="text-emerald-300">empires-ds.nds</code> en <strong>Actions → Artifacts</strong>.
+              El repositorio incluye <code className="text-slate-200">dsi-homebrew/</code>, <code className="text-slate-200">SD_TEXTURES_GUIDE.md</code> y <code className="text-slate-200">.github/workflows/dsi-port.yml</code>, que publica <code className="text-emerald-300">empires-ds.dsi</code> y <code className="text-emerald-300">empires-ds.nds</code> en <strong>Actions → Artifacts</strong>.
             </p>
           </div>
         </div>

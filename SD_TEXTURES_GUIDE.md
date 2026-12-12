@@ -1,6 +1,6 @@
 # Texturas Personalizadas en Tarjeta SD — Empires DS (Nintendo DSi)
 
-La ROM `empires-ds.nds` **no incluye texturas PNG incrustadas** para mantenerse ligera y permitirte usar tus propios gráficos directamente desde la tarjeta SD de tu Nintendo DSi.
+La ROM de título DSi `empires-ds.dsi` (y el híbrido `empires-ds.nds`) **no incluye texturas PNG incrustadas** para mantenerse ligera y permitirte usar tus propios gráficos directamente desde la tarjeta SD de tu Nintendo DSi.
 
 ## Ruta en la tarjeta SD
 Crea la siguiente carpeta en la raíz de tu tarjeta SD:
@@ -57,14 +57,31 @@ SD:/EMPDS/textures/
 
 ---
 
-## Música MP3 Aleatoria en Tarjeta SD
-Coloca hasta 3 pistas `.mp3` en esta carpeta:
+## Música Aleatoria en Tarjeta SD (`MP3` o `WAV`)
+Coloca hasta 3 pistas en esta carpeta:
 ```
-SD:/EMPDS/music/1.mp3
-SD:/EMPDS/music/2.mp3
-SD:/EMPDS/music/3.mp3
+SD:/EMPDS/music/1.mp3  (o 1.wav)
+SD:/EMPDS/music/2.mp3  (o 2.wav)
+SD:/EMPDS/music/3.mp3  (o 3.wav)
 ```
-El juego reproduce aleatoriamente cualquiera de los MP3 disponibles en esa carpeta (puedes silenciar o cambiar de pista desde el **Menú de Pausa** con `START`).
+
+### Conversión recomendada para que suene nítido y sin tirones en Nintendo DSi:
+- **Si usas `.mp3`:**
+  - Frecuencia: **22050 Hz**
+  - Canales: **Mono** (1 canal)
+  - Bitrate: **64 kbps o 96 kbps CBR** (tasa constante, MPEG-1/2 Layer 3)
+  - Sin carátula ni metadatos ID3 (`-vn -map_metadata -1`)
+  - Comando `ffmpeg`:
+    ```bash
+    ffmpeg -i entrada.mp3 -vn -map_metadata -1 -ac 1 -ar 22050 -b:a 96k 1.mp3
+    ```
+- **Alternativa sin consumo de CPU (`.wav`):**
+  - **WAV PCM 16-bit signed (Little Endian), 22050 Hz, Mono**:
+    ```bash
+    ffmpeg -i entrada.mp3 -vn -ac 1 -ar 22050 -c:a pcm_s16le 1.wav
+    ```
+
+El juego precarga la pista en los 16 MB de RAM de la DSi y reproduce aleatoriamente cualquiera disponible (puedes silenciar o cambiar de pista desde el **Menú de Pausa** con `START`).
 
 ---
 

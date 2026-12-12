@@ -62,19 +62,26 @@ int main(void) {
 
         game_update(gameState, down, held, up, touch);
 
+        uint8_t redrawSub = 0;
         if (gameState->inMenu) {
             render_menu_top(gameState, mainFb);
             render_menu_bottom(gameState, subFb);
+            redrawSub = 1;
         } else {
             render_game_screen(gameState, mainFb);
-            render_hud_screen(gameState, subFb);
+            if ((gameState->frameCount & 1) == 0 || down != 0 || (held & KEY_TOUCH)) {
+                render_hud_screen(gameState, subFb);
+                redrawSub = 1;
+            }
         }
 
         swiWaitForVBlank();
         DC_FlushRange(mainFb, DS_W * DS_H * sizeof(u16));
-        DC_FlushRange(subFb, DS_W * DS_H * sizeof(u16));
         dmaCopy(mainFb, mainGfx, DS_W * DS_H * sizeof(u16));
-        dmaCopy(subFb, subGfx, DS_W * DS_H * sizeof(u16));
+        if (redrawSub) {
+            DC_FlushRange(subFb, DS_W * DS_H * sizeof(u16));
+            dmaCopy(subFb, subGfx, DS_W * DS_H * sizeof(u16));
+        }
     }
 
     music_set_paused(1);
