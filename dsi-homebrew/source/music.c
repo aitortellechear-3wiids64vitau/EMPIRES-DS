@@ -11,7 +11,7 @@
 #endif
 
 // Exact crystal-locked sample rate: 16,756,991 Hz / 1024 = 16,364.249 Hz
-// Uses TIMER1 (/1024 = 32,728.498 Hz = 2.000x sample clock) because Calico owns TIMER2 & TIMER3!
+// Uses TIMER0 (/1024 = 32,728.498 Hz = 2.000x sample clock) with VBlank fallback
 #define MUSIC_STREAM_RATE   16364
 #define MUSIC_RING_SAMPLES  32768
 #define MUSIC_HALF_SAMPLES  (MUSIC_RING_SAMPLES / 2)
@@ -63,12 +63,13 @@ static uint8_t gAudioFailCount = 0;
 static uint32_t gMusicRng = 0x55AA1234u;
 
 static int16_t *gDmaBuf = NULL;
+static uint8_t *gDmaBufRaw = NULL;
 static int16_t *gStageBuf = NULL;
 static uint32_t gStageRead = 0;
 static uint32_t gStageWrite = 0;
 
 static int gSoundCh = -1;
-static uint16_t gLastTimer1 = 0;
+static uint16_t gLastTimer0 = 0;
 static uint32_t gTickAccum = 0;
 static uint8_t gPlayingHalf = 0;
 static int8_t gFillHalf = -1;
@@ -335,12 +336,18 @@ static int decode_mp3_fill(int maxFrames) {
 
         if (mad_frame_decode(&gMadFrame, &gMadStream) != 0) {
             if (gMadStream.error == MAD_ERROR_BUFLEN) continue;
-            if (MAD_RECOVERABLE(gMadStream.error)) {
-                gMp3BadFrames++;
-                if (gMp3BadFrames > 64) return 1;
-                continue;
+            gMp3BadFrames++;
+            if (gMp3BadFrames > 4096) return 1;
+            if (!MAD_RECOVERABLE(gMadStream.error)) {
+                if (gMadStream.next_frame != NULL && gMadStream.next_frame + 1 < gMadStream.bufend) {
+                    gMadStream.next_frame++;
+                } else if (!gRamBuf) {
+                    gMadStream.error = MAD_ERROR_BUFLEN;
+                } else {
+                    return 1;
+                }
             }
-            return 1;
+            continue;
         }
 
         gMp3BadFrames = 0;
@@ -634,7 +641,6 @@ static void start_hw_playback(void) {
         soundKill(gSoundCh);
         gSoundCh = -1;
     }
-    TIMER1_CR = 0;
     gStageRead = gStageWrite = 0;
     memset(gDmaBuf, 0, MUSIC_RING_SAMPLES * sizeof(int16_t));
 
@@ -650,9 +656,10 @@ static void start_hw_playback(void) {
     gFillHalf = -1;
     gFillPos = 0;
     gTickAccum = 0;
-    TIMER1_DATA = 0;
-    TIMER1_CR = TIMER_ENABLE | TIMER_DIV_1024;
-    gLastTimer1 = TIMER1_DATA;
+    TIMER0_CR = 0;
+    TIMER0_DATA = 0;
+    TIMER0_CR = TIMER_ENABLE | TIMER_DIV_1024;
+    gLastTimer0 = TIMER0_DATA;
 
     gSoundCh = soundPlaySample(
         gDmaBuf,
@@ -707,9 +714,10 @@ void music_init(uint32_t seed) {
     soundEnable();
     if (gTrackCount == 0) return;
 
-    gDmaBuf = (int16_t *)calloc(MUSIC_RING_SAMPLES, sizeof(int16_t));
+    gDmaBufRaw = (uint8_t *)calloc(MUSIC_RING_SAMPLES * sizeof(int16_t) + 64u, 1);
     gStageBuf = (int16_t *)calloc(MUSIC_STAGE_SAMPLES, sizeof(int16_t));
-    if (!gDmaBuf || !gStageBuf) return;
+    if (!gDmaBufRaw || !gStageBuf) return;
+    gDmaBuf = (int16_t *)(((uintptr_t)gDmaBufRaw + 31u) & ~(uintptr_t)31u);
 
 #ifdef HAVE_LIBMAD
     if (!gMp3InBuf) {
@@ -727,14 +735,19 @@ void music_update(void) {
     if (!gStreamActive || gSoundCh < 0 || !gDmaBuf) return;
     if (gPaused || gMuted) return;
 
-    // Decode up to 4 MP3 frames per frame so we never starve even at 20-30 FPS
+    // Decode up to 5 MP3 frames per frame so we never starve even at 20-30 FPS
     if (stage_used() < (MUSIC_STAGE_SAMPLES - 2600)) {
-        pump_decoder(4);
+        pump_decoder(5);
     }
 
-    uint16_t now = TIMER1_DATA;
-    gTickAccum += (uint16_t)(now - gLastTimer1);
-    gLastTimer1 = now;
+    uint16_t now = TIMER0_DATA;
+    uint16_t dt = (uint16_t)(now - gLastTimer0);
+    gLastTimer0 = now;
+    // Fallback to exact 1 VBlank duration (~547 ticks @ 32728 Hz) if hardware timer is stalled
+    if (dt == 0 || dt > 12000u) {
+        dt = 547u;
+    }
+    gTickAccum += dt;
 
     uint32_t hwSamples = gTickAccum >> 1;
     uint8_t hwHalf = (uint8_t)((hwSamples / MUSIC_HALF_SAMPLES) & 1u);
@@ -758,7 +771,8 @@ void music_update(void) {
 
 void music_play_sfx(SfxId id) {
     if ((int)id < 0 || (int)id > 1) return;
-    if (gMuted || gPaused) return;
+    // Note: SFX (A.mp3 / Y.mp3) remain audible even when background music is muted!
+    if (gPaused) return;
     if (!gSfx[id].samples || gSfx[id].bytes == 0) return;
 
     if (gLastSfxCh[id] >= 0 && gLastSfxCh[id] != gSoundCh) {
@@ -783,10 +797,11 @@ void music_set_paused(uint8_t paused) {
     if (gSoundCh >= 0) {
         if (gPaused) {
             soundPause(gSoundCh);
-            TIMER1_CR = 0;
+            TIMER0_CR = 0;
         } else {
-            gLastTimer1 = TIMER1_DATA;
-            TIMER1_CR = TIMER_ENABLE | TIMER_DIV_1024;
+            TIMER0_DATA = 0;
+            TIMER0_CR = TIMER_ENABLE | TIMER_DIV_1024;
+            gLastTimer0 = TIMER0_DATA;
             soundResume(gSoundCh);
         }
     }
@@ -794,6 +809,9 @@ void music_set_paused(uint8_t paused) {
 
 void music_toggle_mute(void) {
     gMuted = !gMuted;
+    if (!gMuted) {
+        gLastTimer0 = TIMER0_DATA;
+    }
     if (gSoundCh >= 0) {
         soundSetVolume(gSoundCh, gMuted ? 0 : 104);
     }
