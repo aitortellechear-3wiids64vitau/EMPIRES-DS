@@ -7,8 +7,8 @@ $(error "Please set DEVKITARM in your environment. export DEVKITARM=<path to>dev
 endif
 
 GAME_TITLE		:= Empires DS
-GAME_SUBTITLE1	:= DSi TWL Title 256x192
-GAME_SUBTITLE2	:= 16MB + NiFi + SD
+GAME_SUBTITLE1	:= Isometric RTS 256x192
+GAME_SUBTITLE2	:= DSi 16MB + LAN + SD
 
 export LD := $(CC)
 
@@ -28,7 +28,7 @@ DATA		:=
 #---------------------------------------------------------------------------------
 ARCH		:=	-march=armv5te -mtune=arm946e-s
 
-CFLAGS		:=	-g -Wall -O3 \
+CFLAGS		:=	-g -Wall -O2 -fno-strict-aliasing \
 				-ffunction-sections -fdata-sections \
 				$(ARCH) $(INCLUDE) -DARM9
 
@@ -104,17 +104,12 @@ else
 
 DEPENDS	:=	$(OFILES:.o=.d)
 
-all: $(OUTPUT).dsi $(OUTPUT).nds
+all: $(OUTPUT).nds $(OUTPUT).dsi
 
-# Compile native Nintendo DSi (TWL) Title (.dsi) with DSi GameCode/MakerCode/TitleID
-$(OUTPUT).dsi	:	$(OUTPUT).elf
-	@HELP=$$(ndstool 2>&1 || true); \
-	DSI_FLAGS="-g KEMP -m 01"; \
-	if echo "$$HELP" | grep -q -- "-uc "; then DSI_FLAGS="$$DSI_FLAGS -uc 3"; fi; \
-	if echo "$$HELP" | grep -q -- "-u "; then DSI_FLAGS="$$DSI_FLAGS -u 00030004"; fi; \
-	ndstool -c $@ -9 $< $(_ARM7_ELF) -b $(GAME_ICON) "$(GAME_TITLE);$(GAME_SUBTITLE1);$(GAME_SUBTITLE2)" $$DSI_FLAGS $(_ADDFILES) || \
-	ndstool -c $@ -9 $< $(_ARM7_ELF) -b $(GAME_ICON) "$(GAME_TITLE);$(GAME_SUBTITLE1);$(GAME_SUBTITLE2)" -g KEMP -m 01 $(_ADDFILES)
-	@echo "built DSi Title ... $(notdir $@)"
+# Use standard ds_rules TWL+NTR DSi-enhanced build for valid header, banner & HMAC
+$(OUTPUT).dsi	:	$(OUTPUT).nds
+	@cp -f $< $@
+	@echo "built DSi-ready image ... $(notdir $@)"
 
 $(OUTPUT).nds	:	$(OUTPUT).elf
 

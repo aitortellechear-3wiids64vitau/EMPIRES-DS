@@ -1,6 +1,7 @@
 #include <nds.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 #include "game.h"
 #include "png_loader.h"
 #include "music.h"
@@ -24,7 +25,12 @@ int main(void) {
     int bgSub = bgInitSub(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
     u16 *subGfx = bgGetGfxPtr(bgSub);
 
-    // Allocate framebuffers & expanded RTS state on DSi 16MB heap
+    // Clear VRAM immediately so uninitialized blue/green squares never appear
+    memset(mainGfx, 0, 256 * 256 * sizeof(u16));
+    memset(subGfx, 0, 256 * 256 * sizeof(u16));
+    swiWaitForVBlank();
+
+    // Allocate framebuffers & RTS state
     GameState *gameState = (GameState *)calloc(1, sizeof(GameState));
     u16 *mainFb = (u16 *)calloc(DS_W * DS_H, sizeof(u16));
     u16 *subFb = (u16 *)calloc(DS_W * DS_H, sizeof(u16));

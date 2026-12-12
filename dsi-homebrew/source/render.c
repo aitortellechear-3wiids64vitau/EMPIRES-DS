@@ -14,11 +14,8 @@ static inline void put_px(u16 *fb, int x, int y, u16 col) {
 }
 
 static void fill_screen_fast(u16 *fb, u16 col) {
-    u32 c32 = (u32)col | ((u32)col << 16);
-    u32 *dst = (u32 *)fb;
-    int words = (DS_W * DS_H) >> 1;
-    for (int i = 0; i < words; i++) {
-        dst[i] = c32;
+    for (int i = 0; i < DS_W * DS_H; i++) {
+        fb[i] = col;
     }
 }
 
@@ -29,21 +26,10 @@ static void fill_rect(u16 *fb, int x, int y, int w, int h, u16 col) {
     int y1 = (y + h > DS_H) ? DS_H : (y + h);
     if (x0 >= x1 || y0 >= y1) return;
 
-    u32 c32 = (u32)col | ((u32)col << 16);
     for (int py = y0; py < y1; py++) {
         u16 *row = &fb[py * DS_W];
-        int px = x0;
-        if (px & 1) {
-            row[px++] = col;
-        }
-        int end2 = x1 & ~1;
-        u32 *row32 = (u32 *)(row + px);
-        int cnt = (end2 - px) >> 1;
-        for (int k = 0; k < cnt; k++) {
-            row32[k] = c32;
-        }
-        if (end2 < x1) {
-            row[end2] = col;
+        for (int px = x0; px < x1; px++) {
+            row[px] = col;
         }
     }
 }
@@ -91,7 +77,6 @@ static void draw_iso_diamond_fast(u16 *fb, int cx, int topY, u16 col, u16 border
     int dy1 = (topY + 12 >= DS_H) ? (DS_H - 1 - topY) : 12;
     if (dy0 > dy1) return;
 
-    u32 c32 = (u32)col | ((u32)col << 16);
     for (int dy = dy0; dy <= dy1; dy++) {
         int span = ISO_SPANS[dy];
         int rx0 = cx - span;
@@ -101,29 +86,8 @@ static void draw_iso_diamond_fast(u16 *fb, int cx, int topY, u16 col, u16 border
         u16 *row = &fb[(topY + dy) * DS_W];
         int x0 = rx0 < 0 ? 0 : rx0;
         int x1 = rx1 >= DS_W ? DS_W - 1 : rx1;
-
-        int px = x0;
-        if (px == rx0) {
-            row[px++] = border;
-        }
-        int fillEnd = (x1 == rx1) ? (x1 - 1) : x1;
-        if (px <= fillEnd) {
-            if (px & 1) {
-                row[px++] = col;
-            }
-            int end2 = (fillEnd + 1) & ~1;
-            if (end2 > px) {
-                u32 *r32 = (u32 *)(row + px);
-                int n = (end2 - px) >> 1;
-                for (int k = 0; k < n; k++) r32[k] = c32;
-                px = end2;
-            }
-            if (px <= fillEnd) {
-                row[px] = col;
-            }
-        }
-        if (x1 == rx1 && x1 >= x0) {
-            row[x1] = border;
+        for (int px = x0; px <= x1; px++) {
+            row[px] = (px == rx0 || px == rx1) ? border : col;
         }
     }
 }
@@ -567,9 +531,8 @@ static u16 gMiniCache[72 * 72];
 static int32_t gMiniCacheFrame = -999;
 
 static void refresh_minimap_cache(const GameState *g) {
-    u32 bg32 = (u32)C15(8, 12, 18) | ((u32)C15(8, 12, 18) << 16);
-    u32 *dst32 = (u32 *)gMiniCache;
-    for (int i = 0; i < (72 * 72) >> 1; i++) dst32[i] = bg32;
+    u16 bg16 = C15(8, 12, 18);
+    for (int i = 0; i < 72 * 72; i++) gMiniCache[i] = bg16;
 
     for (int y = 0; y < MAP_SIZE; y++) {
         int py = (y * 72) >> 6;
