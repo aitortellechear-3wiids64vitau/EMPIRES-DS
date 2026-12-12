@@ -40,7 +40,7 @@ jobs:
             dsi-homebrew/empires-ds.nds
           if-no-files-found: error
 
-  3ds-homebrew:
+  nintendo-3ds-homebrew:
     name: Compilar Nintendo 3DS (.3dsx y .smdh)
     runs-on: ubuntu-latest
     container: devkitpro/devkitarm:latest
