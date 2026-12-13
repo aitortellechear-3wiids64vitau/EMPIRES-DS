@@ -90,7 +90,7 @@ DEPENDS	:=	$(OFILES:.o=.d)
 
 export _3DSXDEPS := $(if $(NO_SMDH),,$(OUTPUT).smdh)
 ifeq ($(strip $(NO_SMDH)),)
-export _3DSXFLAGS += --smdh=$(CURDIR)/$(TARGET).smdh
+export _3DSXFLAGS += --smdh=$(OUTPUT).smdh
 endif
 
 all: $(OUTPUT).3dsx
