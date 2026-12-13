@@ -7,8 +7,6 @@ $(error "Please set DEVKITARM in your environment. export DEVKITARM=<path to>dev
 endif
 
 TOPDIR ?= $(CURDIR)
-# Use the GCC driver for linking so specs and -Wl options are handled correctly.
-LD := $(DEVKITARM)/bin/arm-none-eabi-gcc
 include $(DEVKITARM)/3ds_rules
 
 #---------------------------------------------------------------------------------
@@ -49,6 +47,9 @@ LIBS	+= -lctru -lm
 #---------------------------------------------------------------------------------
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 #---------------------------------------------------------------------------------
+
+# Match the official devkitPro template: link through the compiler driver.
+export LD := $(CC)
 
 export OUTPUT	:=	$(CURDIR)/$(TARGET)
 export TOPDIR	:=	$(CURDIR)
