@@ -50,8 +50,6 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 
 # Match the official devkitPro template: link through the compiler driver.
 export LD := $(CC)
-
-export LD		:=	$(CC)
 export OUTPUT	:=	$(CURDIR)/$(TARGET)
 export TOPDIR	:=	$(CURDIR)
 
@@ -90,9 +88,14 @@ else
 
 DEPENDS	:=	$(OFILES:.o=.d)
 
+export _3DSXDEPS := $(if $(NO_SMDH),,$(OUTPUT).smdh)
+ifeq ($(strip $(NO_SMDH)),)
+export _3DSXFLAGS += --smdh=$(CURDIR)/$(TARGET).smdh
+endif
+
 all: $(OUTPUT).3dsx
 
-$(OUTPUT).3dsx	:	$(OUTPUT).elf
+$(OUTPUT).3dsx	:	$(OUTPUT).elf $(_3DSXDEPS)
 
 $(OUTPUT).elf	:	$(OFILES)
 
