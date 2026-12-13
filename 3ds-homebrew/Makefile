@@ -7,6 +7,8 @@ $(error "Please set DEVKITARM in your environment. export DEVKITARM=<path to>dev
 endif
 
 TOPDIR ?= $(CURDIR)
+# Use the GCC driver for linking so specs and -Wl options are handled correctly.
+LD := $(DEVKITARM)/bin/arm-none-eabi-gcc
 include $(DEVKITARM)/3ds_rules
 
 #---------------------------------------------------------------------------------
