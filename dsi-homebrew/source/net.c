@@ -156,9 +156,6 @@ void lan_start_connect(LanSession *lan, uint8_t asHost, uint8_t myCiv) {
         }
         lan->wifiReady = 1;
     }
-    Wifi_SetPromiscuousMode(0);
-    Wifi_RawSetPacketHandler(NULL);
-    Wifi_EnableWifi();
     Wifi_AutoConnect();
 }
 
