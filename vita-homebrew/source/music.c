@@ -50,7 +50,13 @@ static int gTrackCount = 0;
 static int gCurrentTrack = -1;
 static TrackKind gCurKind = TRACK_NONE;
 
-static SfxSlot gSfx[2];
+static uint8_t gHasMenuTrack = 0;
+static uint8_t gMenuTrackIsMp3 = 1;
+static char gMenuTrackPath[96];
+static volatile MusicMode gMusicMode = MUSIC_MODE_MENU;
+static uint32_t gTrackDecodedSamples = 0;
+
+static SfxSlot gSfx[3];
 static volatile uint8_t gMuted = 0;
 static volatile uint8_t gPaused = 0;
 static volatile uint8_t gAudioQuit = 0;
@@ -282,12 +288,14 @@ static int decode_wav_fill(int targetSamples) {
                 int32_t interp = gWavLast + (((s - gWavLast) * (int32_t)gWavPhase) >> 12);
                 stage_push((int16_t)interp);
                 pushed++;
+                gTrackDecodedSamples++;
                 gWavPhase += stepFp;
             }
             gWavPhase -= (1u << 12);
             gWavLast = (int16_t)s;
         }
     }
+    if (pushed > 0) gAudioFailCount = 0;
     return (gWavDataLeft < (size_t)bytesPerFrame) ? 1 : 0;
 }
 
@@ -352,6 +360,7 @@ static int decode_mp3_fill(int maxFrames) {
             while (gMp3Phase < (1u << 12) && stage_free_space() > 2) {
                 int32_t interp = gMp3PrevSample + (((s - gMp3PrevSample) * (int32_t)gMp3Phase) >> 12);
                 stage_push((int16_t)interp);
+                gTrackDecodedSamples++;
                 gMp3Phase += stepFp;
             }
             gMp3Phase -= (1u << 12);
@@ -362,25 +371,39 @@ static int decode_mp3_fill(int maxFrames) {
 }
 #endif
 
-static void open_random_track(void) {
+static void open_active_track(void) {
     close_current_track();
-    if (gTrackCount == 0) return;
+    gTrackDecodedSamples = 0;
 
-    gMusicRng = gMusicRng * 1664525u + 1013904223u;
-    int avail[MAX_TRACKS];
-    int n = 0;
-    for (int i = 0; i < MAX_TRACKS; i++) {
-        if (gTrackExists[i]) avail[n++] = i;
+    const char *path = NULL;
+    uint8_t isMp3 = 0;
+
+    if (gMusicMode == MUSIC_MODE_MENU) {
+        if (!gHasMenuTrack) return;
+        path = gMenuTrackPath;
+        isMp3 = gMenuTrackIsMp3;
+        gCurrentTrack = -1;
+    } else {
+        if (gTrackCount == 0) return;
+
+        gMusicRng = gMusicRng * 1664525u + 1013904223u;
+        int avail[MAX_TRACKS];
+        int n = 0;
+        for (int i = 0; i < MAX_TRACKS; i++) {
+            if (gTrackExists[i]) avail[n++] = i;
+        }
+        if (n == 0) return;
+
+        int pick = avail[gMusicRng % (uint32_t)n];
+        if (n > 1 && pick == gCurrentTrack) {
+            pick = avail[(gMusicRng + 1u) % (uint32_t)n];
+        }
+        gCurrentTrack = pick;
+        path = gTrackPaths[pick];
+        isMp3 = (pick >= 3) ? 1 : 0;
     }
-    if (n == 0) return;
 
-    int pick = avail[gMusicRng % (uint32_t)n];
-    if (n > 1 && pick == gCurrentTrack) {
-        pick = avail[(gMusicRng + 1u) % (uint32_t)n];
-    }
-    gCurrentTrack = pick;
-
-    FILE *f = fopen(gTrackPaths[pick], "rb");
+    FILE *f = fopen(path, "rb");
     if (!f) return;
 
     fseek(f, 0, SEEK_END);
@@ -399,7 +422,7 @@ static void open_random_track(void) {
     }
     if (f) gTrackFile = f;
 
-    if (pick < 3) {
+    if (!isMp3) {
         if (!init_wav_header()) {
             close_current_track();
             return;
@@ -573,9 +596,19 @@ static void pump_decoder(int maxSteps) {
     else ended = 1;
 
     if (ended) {
-        gAudioFailCount++;
-        if (gAudioFailCount < 6) open_random_track();
-        else close_current_track();
+        if (gTrackDecodedSamples > 0) gAudioFailCount = 0;
+        else gAudioFailCount++;
+        if (gAudioFailCount < 6) {
+            open_active_track();
+            if (gCurKind != TRACK_NONE && stage_free_space() > 2800) {
+                if (gCurKind == TRACK_WAV) (void)decode_wav_fill(768);
+#ifdef HAVE_LIBMAD
+                else if (gCurKind == TRACK_MP3) (void)decode_mp3_fill(2);
+#endif
+            }
+        } else {
+            close_current_track();
+        }
     }
 }
 
@@ -587,7 +620,7 @@ static int audio_thread_func(SceSize args, void *argp) {
     while (!gAudioQuit) {
         if (gAudioMtx >= 0) sceKernelLockMutex(gAudioMtx, 1, NULL);
 
-        if (!gPaused && !gMuted && gTrackCount > 0 && stage_used() < AUDIO_OUT_FRAMES * 4) {
+        if (!gPaused && !gMuted && (gTrackCount > 0 || gHasMenuTrack) && gCurKind != TRACK_NONE && stage_used() < AUDIO_OUT_FRAMES * 4) {
             pump_decoder(6);
         }
 
@@ -598,7 +631,7 @@ static int audio_thread_func(SceSize args, void *argp) {
                 mix = (stage_pop() * 4) / 5;
             }
             if (!gPaused) {
-                for (int s = 0; s < 2; s++) {
+                for (int s = 0; s < 3; s++) {
                     if (gSfx[s].playing && gSfx[s].samples) {
                         uint32_t p = gSfx[s].playPos;
                         if (p < gSfx[s].sampleCount) {
@@ -648,22 +681,47 @@ void music_init(uint32_t seed) {
         }
     }
 
-    preload_sfx_slot(SFX_ATTACK, "a", "A", foundRoot);
-    preload_sfx_slot(SFX_ORDER,  "y", "Y", foundRoot);
+    gHasMenuTrack = 0;
+    {
+        static const char *menuNames[4] = {"in.mp3", "IN.mp3", "in.wav", "IN.wav"};
+        static const char *menuDirs[2]  = {"music/", ""};
+        int rStart = (foundRoot >= 0) ? foundRoot : 0;
+        int rEnd   = (foundRoot >= 0) ? (foundRoot + 1) : 2;
+        for (int m = 0; m < 4 && !gHasMenuTrack; m++) {
+            for (int d = 0; d < 2 && !gHasMenuTrack; d++) {
+                for (int r = rStart; r < rEnd && !gHasMenuTrack; r++) {
+                    snprintf(gMenuTrackPath, sizeof(gMenuTrackPath), "%s%s%s", VITA_ROOTS[r], menuDirs[d], menuNames[m]);
+                    FILE *f = fopen(gMenuTrackPath, "rb");
+                    if (f) {
+                        fclose(f);
+                        gHasMenuTrack = 1;
+                        gMenuTrackIsMp3 = (m < 2) ? 1 : 0;
+                        if (foundRoot < 0) foundRoot = r;
+                    }
+                }
+            }
+        }
+    }
 
-    uint8_t hasSfx = (gSfx[0].samples != NULL || gSfx[1].samples != NULL) ? 1 : 0;
-    if (gTrackCount == 0 && !hasSfx) return;
+    preload_sfx_slot(SFX_ATTACK,   "a", "A", foundRoot);
+    preload_sfx_slot(SFX_ORDER,    "y", "Y", foundRoot);
+    preload_sfx_slot(SFX_COMPLETE, "l", "L", foundRoot);
+
+    uint8_t hasSfx = (gSfx[0].samples != NULL || gSfx[1].samples != NULL || gSfx[2].samples != NULL) ? 1 : 0;
+    uint8_t hasAnyMusic = (gTrackCount > 0 || gHasMenuTrack) ? 1 : 0;
+    if (!hasAnyMusic && !hasSfx) return;
 
     gAudioPort = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, AUDIO_OUT_FRAMES,
                                      MUSIC_STREAM_RATE, SCE_AUDIO_OUT_MODE_STEREO);
     if (gAudioPort < 0) return;
 
-    if (gTrackCount > 0) {
+    if (hasAnyMusic) {
         gStageBuf = (int16_t *)calloc(MUSIC_STAGE_SAMPLES, sizeof(int16_t));
 #ifdef HAVE_LIBMAD
         gMp3InBuf = (uint8_t *)malloc(MP3_STREAM_CHUNK);
 #endif
-        if (gStageBuf) open_random_track();
+        gMusicMode = MUSIC_MODE_MENU;
+        if (gStageBuf) open_active_track();
     }
 
     gAudioMtx = sceKernelCreateMutex("emp_aud_mtx", 0, 0, NULL);
@@ -689,7 +747,7 @@ void music_exit(void) {
         gAudioMtx = -1;
     }
     close_current_track();
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         if (gSfx[i].samples) { free(gSfx[i].samples); gSfx[i].samples = NULL; }
     }
     if (gStageBuf) { free(gStageBuf); gStageBuf = NULL; }
@@ -704,7 +762,7 @@ void music_update(void) {
 
 void music_play_sfx(SfxId id) {
     if (gAudioPort < 0 || gPaused) return;
-    if ((int)id < 0 || (int)id > 1) return;
+    if ((int)id < 0 || (int)id > 2) return;
     if (!gSfx[id].samples || gSfx[id].sampleCount == 0) return;
     if (gAudioMtx >= 0) sceKernelLockMutex(gAudioMtx, 1, NULL);
     gSfx[id].playPos = 0;
@@ -720,22 +778,43 @@ void music_toggle_mute(void) {
     gMuted = !gMuted;
 }
 
+void music_set_mode(MusicMode mode) {
+    if (mode == gMusicMode && gCurKind != TRACK_NONE) return;
+    if (gAudioPort < 0 || !gStageBuf) {
+        gMusicMode = mode;
+        return;
+    }
+    if (gAudioMtx >= 0) sceKernelLockMutex(gAudioMtx, 1, NULL);
+    gMusicMode = mode;
+    gAudioFailCount = 0;
+    gCurrentTrack = -1;
+    gStageRead = gStageWrite = 0;
+    open_active_track();
+    if (gAudioMtx >= 0) sceKernelUnlockMutex(gAudioMtx, 1);
+}
+
 void music_next_random(void) {
-    if (gAudioPort < 0 || gTrackCount == 0 || !gStageBuf) return;
+    if (gAudioPort < 0 || !gStageBuf) return;
+    if (gMusicMode == MUSIC_MODE_MENU && !gHasMenuTrack) return;
+    if (gMusicMode == MUSIC_MODE_GAME && gTrackCount == 0) return;
     if (gAudioMtx >= 0) sceKernelLockMutex(gAudioMtx, 1, NULL);
     gAudioFailCount = 0;
     gStageRead = gStageWrite = 0;
-    open_random_track();
+    open_active_track();
     if (gAudioMtx >= 0) sceKernelUnlockMutex(gAudioMtx, 1);
 }
 
 uint8_t music_is_muted(void) { return gMuted; }
-uint8_t music_has_tracks(void) { return gTrackCount > 0 ? 1 : 0; }
+uint8_t music_has_tracks(void) { return (gTrackCount > 0 || gHasMenuTrack) ? 1 : 0; }
 
 const char *music_status_label(void) {
-    if (gTrackCount == 0) return "SIN PISTAS UX0";
+    if (gTrackCount == 0 && !gHasMenuTrack) return "SIN PISTAS UX0";
     if (gAudioPort < 0) return "ERROR AUDIOOUT";
     if (gMuted) return "SILENCIADA";
+    if (gMusicMode == MUSIC_MODE_MENU) {
+        if (!gHasMenuTrack) return "SIN in.mp3";
+        return gMenuTrackIsMp3 ? "in.mp3" : "in.wav";
+    }
 #ifndef HAVE_LIBMAD
     if (gCurrentTrack >= 3) return "FALTA LIBMAD";
 #endif

@@ -1,4 +1,4 @@
-name: Empires DS — DSi, 3DS (.3dsx) & PS Vita (.vpk)
+name: Empires DS — DSi, 3DS (.3dsx), PS Vita (.vpk) & Wii U (.rpx/.wuhb)
 
 on:
   push:
@@ -83,3 +83,29 @@ jobs:
           path: |
             vita-homebrew/build/empires-vita.vpk
           if-no-files-found: error
+
+  wiiu-homebrew:
+    name: Compilar Nintendo Wii U (.rpx y .wuhb)
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitppc:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar libmad (MP3) para Nintendo Wii U (opcional)
+        run: |
+          dkp-pacman -Sy --noconfirm wiiu-libmad || dkp-pacman -Sy --noconfirm ppc-libmad || echo "::warning::libmad no disponible; compilando con soporte WAV."
+      - name: Compilar empires-wiiu.rpx y .wuhb
+        run: |
+          make -C wiiu-homebrew -j$(nproc)
+          if command -v wuhbtool >/dev/null 2>&1; then
+            wuhbtool wiiu-homebrew/empires-wiiu.rpx wiiu-homebrew/empires-wiiu.wuhb --name="Empires DS" --short-name="Empires DS" --author="Empires DS" || true
+          fi
+          ls -lh wiiu-homebrew/empires-wiiu.*
+      - name: Publicar Nintendo Wii U (.rpx/.wuhb)
+        uses: actions/upload-artifact@v4
+        with:
+          name: empires-wiiu-rpx
+          path: |
+            wiiu-homebrew/empires-wiiu.rpx
+            wiiu-homebrew/empires-wiiu.wuhb
+          if-no-files-found: warn
+

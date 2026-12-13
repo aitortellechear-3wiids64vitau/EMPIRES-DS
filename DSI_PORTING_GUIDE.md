@@ -1,28 +1,24 @@
-# Guía de Portabilidad a Nintendo DSi (TWL) y GitHub — Empires DS
+# Guía de Portabilidad Multiplataforma — Empires DS (DSi, 3DS, PS Vita y Wii U)
 
-## 1. Arquitectura de Hardware Nintendo DSi vs Web 256×192
-Este proyecto ya respeta las restricciones exactas de pantalla y controles de Nintendo DS / DSi:
-- **Resolución nativa:** Doble pantalla exacta de `256 × 192` píxeles (`DS_W = 256`, `DS_H = 192`).
-- **Sin botones L ni R:** Todo el control se basa en pantalla táctil (`touchRead`), cruceta D-Pad (`KEY_UP/DOWN/LEFT/RIGHT`) y botones frontales `A / B / X / Y / START / SELECT`.
-- **Modo DSi (16 MB RAM + 133 MHz ARM9):** En Nintendo DSi (modo TWL con `libnds` / `BlocksDS`), dispones de 16 MB de RAM principal (frente a los 4 MB de la DS original), ideal para almacenar el mapa de `56×56` tiles, tablas de pathfinding A* preasignadas y sprites en VRAM (`VRAM_A_MAIN_SPRITE`, `VRAM_C_SUB_BG`).
+## 1. Ports Homebrew Disponibles
+Todos los ports comparten el motor táctico isométrico RTS, 10 civilizaciones, mapas por semilla única, molinos/granjas/campamentos, guardado binario `save.bin` y multijugador cross-play por UDP (`47777`) además de NiFi sin Wi-Fi entre Nintendo DS/DSi:
 
-## 2. Mapeo de Módulos al Port en C / C++ (`BlocksDS` / `devkitARM`)
-| Módulo Web (`src/game/`) | Equivalente Nintendo DSi (`dsi-homebrew/source/`) |
-|---|---|
-| `renderer.ts` (Pantalla Juego) | Motor 2D Principal (`REG_DISPCNT`, BG2 bitmap/tiled 16bpp + OAM 128 sprites) |
-| `renderer.ts` (Pantalla HUD) | Sub-motor (`REG_DISPCNT_SUB`, `consoleInit` / tiles HUD + minimapa en VRAM_C) |
-| `sprites.ts` | Conversión con `grit` a `.img.bin` / `.pal.bin` (4bpp/8bpp paletas por equipo) |
-| `pathfinding.ts` | A* en memoria estática (`int16_t openHeap[3136]`) sin `malloc` por frame |
-| `audio.ts` | Maxmod (`mmEffect`) o PSG/ADPCM directo en ARM7 |
-| `server.ts` (LAN WebSocket) | `dswifi` (`Wifi_InitDefault`, sockets UDP/TCP en puerto local o NiFi) |
+| Plataforma | Carpeta | Salida | Ruta de SD / Datos | Controles |
+|---|---|---|---|---|
+| **Nintendo DSi / DS** | `dsi-homebrew/` | `.dsi`, `.nds` | `sd:/EMPDS/` | Táctil inferior + D-Pad + A/B/X/Y/START/SELECT (sin L/R) |
+| **Nintendo 3DS** | `3ds-homebrew/` | `.3dsx`, `.smdh` | `sd:/EMPDS/` | Táctil inferior + Circle Pad + D-Pad + A/B/X/Y/START/SELECT (sin L/R/ZL/ZR) |
+| **PlayStation Vita** | `vita-homebrew/` | `.vpk` | `ux0:data/EMPDS/` | Táctil 480×272 + Sticks Izq/Der + D-Pad + X/O/[]/^/START/SELECT (sin L/R) |
+| **Nintendo Wii U** | `wiiu-homebrew/` | `.rpx`, `.wuhb` | `sd:/EMPDS/` | TV + GamePad Táctil 480×272 + Sticks + D-Pad + A/B/X/Y/+/- (sin L/R/ZL/ZR) |
 
-## 3. Subir a GitHub y activar CI
-```bash
-git init
-git add .
-git commit -m "Empires DS: RTS 256x192 con multijugador LAN y base DSi"
-git branch -M main
-git remote add origin https://github.com/TU_USUARIO/empires-ds.git
-git push -u origin main
-```
-El archivo `.github/workflows/dsi-port.yml` compila automáticamente tanto la versión web como la ROM nativa `dsi-homebrew/empires-ds.nds` usando `devkitpro/devkitarm:latest` y la deja disponible para descargar en **GitHub → Actions → empires-ds-rom**.
+## 2. Compilación Automática en GitHub Actions
+El workflow `.github/workflows/dsi-port.yml` compila en cada push o ejecución manual:
+- **Web (`bun run build`)**
+- **Nintendo DSi (`devkitpro/devkitarm:latest`)** → artefacto `empires-ds-rom`
+- **Nintendo 3DS (`devkitpro/devkitarm:latest`)** → artefacto `empires-3ds-rom`
+- **PS Vita (`vitasdk/vitasdk:latest`)** → artefacto `empires-vita-vpk`
+- **Nintendo Wii U (`devkitpro/devkitppc:latest`)** → artefacto `empires-wiiu-rpx`
+
+## 3. Reglas Compartidas de Arquitectura
+- **Cero botones L / R / ZL / ZR:** Ninguna plataforma mapea gatillos traseros ni superiores para mantener compatibilidad total en hardware con gatillos averiados o sin uso.
+- **Endianness en red:** Los paquetes `NetHeader`, `NetCmdPacket` y `NetSnapshotPacket` usan empaquetado Little Endian explícito en `wiiu-homebrew/source/net.c` para juego cruzado Wii U (PowerPC Big Endian) ↔ DSi/3DS/Vita (ARM Little Endian).
+- **Audio desacoplado:** `in.mp3` en intro/menú, `1..3.mp3` en partida y `A.mp3` / `Y.mp3` / `l.mp3` como efectos independientes que no se apagan al silenciar la música.

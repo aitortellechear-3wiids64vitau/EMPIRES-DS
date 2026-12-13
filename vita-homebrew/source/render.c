@@ -117,12 +117,12 @@ static void draw_iso_diamond_outline(u32 *fb, int cx, int topY, u32 col, u32 bor
 }
 
 static u32 faction_color(uint8_t owner) {
-    if (owner == FACTION_PLAYER) return C32(44, 136, 255);
-    if (owner == FACTION_AI1) return C32(232, 56, 56);
-    return C32(240, 184, 40);
+    if (owner == FACTION_PLAYER) return C32(52, 152, 255);
+    if (owner == FACTION_AI1) return C32(252, 60, 60);
+    return C32(255, 198, 42);
 }
 
-static void blit_sd_texture(u32 *fb, const SDTexture *tex, int sx, int bottomY, u32 teamCol, uint8_t flipX) {
+static void blit_sd_texture(u32 *fb, const SDTexture *tex, int sx, int bottomY, u32 teamCol, uint8_t flipX, uint8_t fogState) {
     int w = tex->width;
     int h = tex->height;
     int x0 = sx - (w >> 1);
@@ -140,57 +140,105 @@ static void blit_sd_texture(u32 *fb, const SDTexture *tex, int sx, int bottomY, 
         if (flipX) {
             for (int tx = tx0; tx < tx1; tx++) {
                 int sIdx = w - 1 - tx;
-                if (alphaRow[sIdx]) dstRow[tx] = srcRow[sIdx];
+                if (alphaRow[sIdx]) {
+                    u32 px = srcRow[sIdx];
+                    dstRow[tx] = (fogState == 1) ? emp_dim50(px) : px;
+                }
             }
         } else {
             for (int tx = tx0; tx < tx1; tx++) {
-                if (alphaRow[tx]) dstRow[tx] = srcRow[tx];
+                if (alphaRow[tx]) {
+                    u32 px = srcRow[tx];
+                    dstRow[tx] = (fogState == 1) ? emp_dim50(px) : px;
+                }
             }
         }
     }
-    fill_rect(fb, sx - 3, bottomY - 1, 7, 3, teamCol);
-    draw_rect(fb, sx - 3, bottomY - 1, 7, 3, C32(16, 20, 28));
+    if (teamCol != 0) {
+        fill_rect(fb, sx - 3, bottomY - 1, 7, 3, teamCol);
+        draw_rect(fb, sx - 3, bottomY - 1, 7, 3, C32(16, 20, 28));
+    }
 }
 
-static void draw_tree(u32 *fb, int sx, int sy, uint8_t fogState, uint8_t isSnow) {
-    fill_rect(fb, sx - 3, sy + 1, 7, 2, isSnow ? C32(130, 148, 170) : C32(24, 48, 22));
-    u32 trunk = fogState == 2 ? C32(104, 66, 36) : C32(52, 34, 20);
-    u32 leaf1 = isSnow ? (fogState == 2 ? C32(28, 86, 74) : C32(16, 48, 42))
-                       : (fogState == 2 ? C32(28, 108, 40) : C32(16, 58, 22));
-    u32 leaf2 = isSnow ? (fogState == 2 ? C32(44, 118, 102) : C32(24, 64, 56))
-                       : (fogState == 2 ? C32(46, 152, 58) : C32(26, 82, 32));
-    u32 leaf3 = isSnow ? (fogState == 2 ? C32(225, 238, 248) : C32(112, 122, 134))
-                       : (fogState == 2 ? C32(72, 180, 78) : C32(38, 98, 42));
+static void draw_tree(u32 *fb, int sx, int sy, uint8_t fogState, uint8_t biome) {
+    const SDTexture *envTree = textures_get(TEX_ENV_TREE);
+    if (envTree) {
+        blit_sd_texture(fb, envTree, sx, sy + 2, 0, 0, fogState);
+        return;
+    }
+    uint8_t isSnow = (biome == BIOME_SNOW);
+    uint8_t isDesert = (biome == BIOME_DESERT);
+    fill_rect(fb, sx - 3, sy + 1, 7, 2, isSnow ? C32(138, 162, 188) : C32(20, 56, 20));
+    u32 trunk = fogState == 2 ? C32(124, 76, 36) : C32(60, 38, 20);
+    u32 leaf1 = isSnow ? (fogState == 2 ? C32(34, 108, 92) : C32(18, 56, 48))
+                       : (isDesert ? (fogState == 2 ? C32(62, 138, 42) : C32(32, 72, 22))
+                                   : (fogState == 2 ? C32(28, 134, 46) : C32(14, 68, 24)));
+    u32 leaf2 = isSnow ? (fogState == 2 ? C32(50, 142, 120) : C32(26, 74, 64))
+                       : (isDesert ? (fogState == 2 ? C32(94, 174, 56) : C32(48, 88, 28))
+                                   : (fogState == 2 ? C32(48, 176, 62) : C32(24, 92, 32)));
+    u32 leaf3 = isSnow ? (fogState == 2 ? C32(236, 246, 255) : C32(120, 134, 148))
+                       : (isDesert ? (fogState == 2 ? C32(128, 204, 72) : C32(64, 102, 36))
+                                   : (fogState == 2 ? C32(82, 212, 86) : C32(42, 108, 44)));
     fill_rect(fb, sx - 1, sy - 6, 3, 7, trunk);
     fill_rect(fb, sx - 6, sy - 12, 13, 6, leaf1);
     fill_rect(fb, sx - 4, sy - 16, 9, 5, leaf2);
     fill_rect(fb, sx - 2, sy - 19, 5, 3, leaf3);
     if (isSnow && fogState == 2) {
-        put_px(fb, sx - 4, sy - 12, C32(232, 242, 252));
-        put_px(fb, sx + 3, sy - 12, C32(232, 242, 252));
+        put_px(fb, sx - 4, sy - 12, C32(240, 248, 255));
+        put_px(fb, sx + 3, sy - 12, C32(240, 248, 255));
     }
 }
 
 static void draw_building_sprite(u32 *fb, const Building *b, int sx, int sy, int32_t frame) {
     u32 team = faction_color(b->owner);
     TexSlot slot = (TexSlot)(TEX_BLD_TC + b->type);
-    const SDTexture *sdTex = textures_get(slot);
+    const SDTexture *sdTex = b->built ? textures_get(slot) : textures_get(TEX_BLD_CONSTRUCTION);
+    if (!b->built && !sdTex) sdTex = NULL;
 
     int w = BLD_STATS[b->type].size * 12;
     int h = (b->type == BLD_CASTLE || b->type == BLD_TC) ? 18 : (b->type == BLD_TOWER ? 22 : (b->type == BLD_WALL ? 9 : 13));
     if (b->type == BLD_HOUSE) { w = 13; h = 10; }
+    else if (b->type == BLD_FARM) { w = 22; h = 6; }
+    else if (b->type == BLD_MILL || b->type == BLD_LUMBER_CAMP || b->type == BLD_MINING_CAMP) { w = 18; h = 13; }
 
-    fill_rect(fb, sx - (w >> 1) + 2, sy, w, 3, C32(20, 26, 20));
+    fill_rect(fb, sx - (w >> 1) + 2, sy, w, 3, C32(20, 28, 20));
 
-    if (sdTex && b->built) {
-        blit_sd_texture(fb, sdTex, sx, sy, team, 0);
+    if (sdTex) {
+        blit_sd_texture(fb, sdTex, sx, sy, team, 0, 2);
         w = sdTex->width;
         h = sdTex->height;
+    } else if (!b->built) {
+        fill_rect(fb, sx - (w >> 1), sy - 8, w, 8, C32(148, 114, 62));
+        draw_rect(fb, sx - (w >> 1), sy - 8, w, 8, C32(215, 168, 86));
+        fill_rect(fb, sx - (w >> 1) + 2, sy - 11, 2, 11, C32(182, 134, 72));
+        fill_rect(fb, sx + (w >> 1) - 4, sy - 11, 2, 11, C32(182, 134, 72));
+        fill_rect(fb, sx, sy - 14, 1, 6, C32(230, 230, 230));
+        fill_rect(fb, sx + 1, sy - 14, 4, 3, team);
+    } else if (b->type == BLD_FARM) {
+        fill_rect(fb, sx - 11, sy - 7, 22, 8, C32(128, 86, 36));
+        for (int r = -9; r <= 7; r += 4) {
+            fill_rect(fb, sx + r, sy - 6, 2, 6, C32(218, 186, 60));
+        }
+        draw_rect(fb, sx - 11, sy - 7, 22, 8, team);
+    } else if (b->type == BLD_MILL) {
+        fill_rect(fb, sx - 6, sy - 14, 12, 14, C32(218, 200, 162));
+        fill_rect(fb, sx - 7, sy - 18, 14, 5, team);
+        int arm = (frame >> 3) & 1;
+        fill_rect(fb, sx - 8, sy - 13 + arm, 16, 2, C32(238, 224, 186));
+        fill_rect(fb, sx - 1, sy - 20 + arm, 2, 16, C32(238, 224, 186));
+    } else if (b->type == BLD_LUMBER_CAMP) {
+        fill_rect(fb, sx - 8, sy - 11, 16, 11, C32(158, 102, 52));
+        fill_rect(fb, sx - 9, sy - 15, 18, 5, team);
+        fill_rect(fb, sx - 6, sy - 5, 6, 3, C32(210, 154, 86));
+    } else if (b->type == BLD_MINING_CAMP) {
+        fill_rect(fb, sx - 8, sy - 11, 16, 11, C32(142, 148, 160));
+        fill_rect(fb, sx - 9, sy - 15, 18, 5, team);
+        fill_rect(fb, sx - 5, sy - 4, 5, 4, C32(248, 206, 54));
     } else {
-        u32 wall = b->built ? C32(196, 184, 156) : C32(126, 112, 88);
-        u32 wallShade = b->built ? C32(146, 136, 114) : C32(96, 86, 68);
-        u32 roof = b->built ? team : C32(116, 96, 64);
-        if (b->type == BLD_DOCK) wall = C32(132, 92, 54);
+        u32 wall = C32(216, 202, 168);
+        u32 wallShade = C32(162, 150, 124);
+        u32 roof = team;
+        if (b->type == BLD_DOCK) wall = C32(148, 102, 58);
 
         fill_rect(fb, sx - (w >> 1), sy - h, w, h, wall);
         fill_rect(fb, sx, sy - h, w >> 1, h, wallShade);
@@ -239,7 +287,7 @@ static void draw_unit_sprite(u32 *fb, const Unit *u, int sx, int sy) {
     }
 
     if (sdTex) {
-        blit_sd_texture(fb, sdTex, sx, sy + step, team, u->facingLeft);
+        blit_sd_texture(fb, sdTex, sx, sy + step, team, u->facingLeft, 2);
     } else if (u->type == UNIT_FISHING || u->type == UNIT_GALLEY) {
         fill_rect(fb, sx - 7, sy - 4 + step, 14, 4, C32(136, 86, 46));
         put_px(fb, sx + dir * 7, sy - 5 + step, C32(168, 108, 60));
@@ -380,14 +428,14 @@ static void refresh_minimap_cache(const GameState *g) {
         for (int x = 0; x < MAP_SIZE; x++) {
             if (g->fog[y][x] == 0) continue;
             uint8_t t = g->tiles[y][x];
-            u32 mc = C32(52, 112, 46);
-            if (t == TILE_WATER) mc = C32(34, 96, 180);
-            else if (t == TILE_SAND) mc = C32(175, 155, 105);
-            else if (t == TILE_SNOW) mc = C32(220, 232, 244);
-            else if (t == TILE_ROCK) mc = C32(110, 104, 98);
-            else if (t == TILE_FOREST) mc = (g->menuMap == MAP_SNOW) ? C32(32, 92, 78) : C32(24, 72, 28);
-            else if (t == TILE_GOLD) mc = C32(235, 190, 45);
-            else if (t == TILE_STONE) mc = C32(155, 160, 168);
+            u32 mc = C32(56, 146, 48);
+            if (t == TILE_WATER) mc = C32(34, 114, 212);
+            else if (t == TILE_SAND) mc = C32(216, 188, 112);
+            else if (t == TILE_SNOW) mc = C32(228, 240, 252);
+            else if (t == TILE_ROCK) mc = C32(124, 118, 112);
+            else if (t == TILE_FOREST) mc = (g->activeBiome == BIOME_SNOW) ? C32(34, 108, 92) : C32(22, 92, 28);
+            else if (t == TILE_GOLD) mc = C32(252, 206, 42);
+            else if (t == TILE_STONE) mc = C32(174, 182, 192);
             row[x] = mc;
         }
     }
@@ -395,115 +443,161 @@ static void refresh_minimap_cache(const GameState *g) {
 }
 
 static const char *MAP_NAMES[MAP_COUNT] = {
-    "LLANURA (LAGOS)",
-    "ISLAS Y COSTA",
-    "PASO MONTANA",
-    "TUNDRA NEVADA"
+    "LLANURA",
+    "ISLAS",
+    "PASO MONT.",
+    "TUNDRA",
+    "SEMILLA"
 };
+
+static const char *BIOME_NAMES[BIOME_COUNT] = {
+    "PRADERA",
+    "DESIERTO",
+    "NIEVE"
+};
+
+static const char *DIFF_NAMES[DIFF_COUNT] = {
+    "FACIL",
+    "NORMAL",
+    "DIFICIL",
+    "PACIFICO"
+};
+
+static void draw_royal_crest(u32 *fb, int cx, int cy, int pulse) {
+    u32 gold = pulse ? C32(255, 224, 90) : C32(235, 190, 62);
+    fill_rect(fb, cx - 26, cy - 26, 52, 52, C32(24, 38, 68));
+    draw_rect(fb, cx - 26, cy - 26, 52, 52, gold);
+    draw_rect(fb, cx - 24, cy - 24, 48, 48, C32(130, 42, 46));
+    fill_rect(fb, cx - 16, cy - 4, 32, 5, gold);
+    fill_rect(fb, cx - 2, cy - 18, 5, 36, C32(228, 238, 252));
+    fill_rect(fb, cx - 10, cy - 12, 20, 3, gold);
+    fill_rect(fb, cx - 7, cy + 6, 14, 12, C32(216, 172, 64));
+}
 
 static void render_menu_screen(const GameState *g, u32 *fb) {
     set_clip_y(0, EMP_VITA_H);
-    fill_screen_fast(fb, C32(12, 18, 30));
-    fill_rect(fb, 4, 4, EMP_VITA_W - 8, 22, C32(24, 34, 54));
-    draw_rect(fb, 4, 4, EMP_VITA_W - 8, EMP_VITA_H - 8, C32(215, 172, 74));
-    draw_rect(fb, 6, 6, EMP_VITA_W - 12, EMP_VITA_H - 12, C32(56, 78, 112));
-    draw_text(fb, 16, 11, "EMPIRES DS - PS VITA", C32(255, 220, 95));
+    fill_screen_fast(fb, C32(10, 16, 30));
+    draw_rect(fb, 4, 4, EMP_VITA_W - 8, EMP_VITA_H - 8, C32(238, 192, 68));
+    draw_rect(fb, 7, 7, EMP_VITA_W - 14, EMP_VITA_H - 14, C32(64, 96, 148));
 
+    if (g->screen == SCREEN_INTRO) {
+        int bar = (g->introTimer * 240) / 150;
+        if (bar > 240) bar = 240;
+        draw_royal_crest(fb, EMP_VITA_W >> 1, 92, (g->frameCount >> 4) & 1);
+        draw_text(fb, 188, 134, "EMPIRES CHRONICLE", C32(255, 224, 96));
+        draw_text(fb, 176, 152, "EDICION PS VITA", C32(150, 210, 255));
+        fill_rect(fb, 120, 184, 240, 10, C32(18, 26, 46));
+        draw_rect(fb, 120, 184, 240, 10, C32(215, 172, 74));
+        fill_rect(fb, 122, 186, bar, 6, C32(80, 230, 135));
+        return;
+    }
+
+    if (g->screen == SCREEN_TITLE) {
+        fill_rect(fb, 20, 16, EMP_VITA_W - 40, 42, C32(24, 38, 68));
+        draw_rect(fb, 20, 16, EMP_VITA_W - 40, 42, C32(238, 192, 68));
+        draw_text(fb, 176, 26, "EMPIRES PS VITA", C32(255, 228, 105));
+        draw_text(fb, 170, 42, "EDICION DEFINITIVA", C32(145, 215, 255));
+        draw_royal_crest(fb, EMP_VITA_W >> 1, 112, (g->frameCount >> 4) & 1);
+        if ((g->frameCount >> 4) & 1) {
+            draw_text(fb, 156, 166, "TOCA LA PANTALLA O PULSA X", C32(255, 240, 140));
+        }
+        draw_btn(fb, 140, 188, 200, 38, "   TOCA PARA EMPEZAR", C32(36, 126, 68), C32(255, 218, 86));
+        char info[48];
+        snprintf(info, sizeof(info), "UX0:OK   TEX:%d/%d   MUS:%s",
+                 textures_loaded_count(), TEX_SLOT_COUNT, music_status_label());
+        draw_text(fb, 134, 240, info, C32(135, 228, 185));
+        return;
+    }
+
+    fill_rect(fb, 8, 8, EMP_VITA_W - 16, 22, C32(26, 42, 74));
+    draw_text(fb, 16, 14, "EMPIRES PS VITA", C32(255, 224, 96));
     char hwbuf[48];
-    snprintf(hwbuf, sizeof(hwbuf), "UX0:OK TEX:%d/23 MUS:%s", textures_loaded_count(), music_status_label());
-    draw_text(fb, 210, 11, hwbuf, C32(140, 220, 185));
+    snprintf(hwbuf, sizeof(hwbuf), "UX0:OK  TEX:%d/%d  MUS:%s",
+             textures_loaded_count(), TEX_SLOT_COUNT, music_status_label());
+    draw_text(fb, 228, 14, hwbuf, C32(140, 228, 185));
 
     if (g->lan.state != LAN_NONE) {
         fill_rect(fb, 40, 48, 400, 182, C32(20, 30, 46));
-        draw_rect(fb, 40, 48, 400, 182, C32(80, 170, 235));
+        draw_rect(fb, 40, 48, 400, 182, C32(80, 180, 245));
         draw_text(fb, 60, 62,
-                  g->lan.isHost ? "SALA LAN CROSS-PLAY (HOST)" : "BUSCAR PARTIDA LAN (DS/3DS/VITA)",
-                  C32(255, 230, 110));
-        draw_text(fb, 60, 86, g->lan.statusText, C32(120, 240, 160));
+                  g->lan.isHost ? "SALA WIFI CROSS-PLAY (HOST)" : "BUSCAR PARTIDA WIFI (DS/3DS/VITA)",
+                  C32(255, 232, 110));
+        draw_text(fb, 60, 86, g->lan.statusText, C32(120, 245, 165));
         if (g->lan.myIpStr[0]) {
             char ipb[48];
             snprintf(ipb, sizeof(ipb), "IP VITA: %s", g->lan.myIpStr);
-            draw_text(fb, 60, 108, ipb, C32(200, 220, 240));
+            draw_text(fb, 60, 108, ipb, C32(200, 225, 245));
         }
         if (g->lan.peerFound) {
             char pb[48];
             snprintf(pb, sizeof(pb), "RIVAL: %s (%s)", g->lan.peerIpStr, CIV_DEFS[g->lan.peerCiv % CIV_COUNT].name);
-            draw_text(fb, 60, 128, pb, C32(245, 200, 100));
+            draw_text(fb, 60, 128, pb, C32(250, 208, 105));
         }
-        draw_btn(fb, 60, 182, 160, 30, "O: VOLVER AL MENU", C32(95, 40, 45), C32(230, 120, 120));
+        draw_btn(fb, 60, 182, 160, 30, "O: VOLVER AL MENU", C32(118, 42, 46), C32(235, 120, 120));
         if (g->lan.peerFound) {
             draw_btn(fb, 260, 182, 160, 30,
                      g->lan.isHost ? "START: EMPEZAR!" : "X: UNIRSE!",
-                     C32(34, 112, 64), C32(105, 240, 145));
+                     C32(36, 124, 68), C32(120, 250, 155));
         }
         return;
     }
 
-    const CivDef *c = &CIV_DEFS[g->menuCiv];
-    fill_rect(fb, 14, 34, 220, 56, C32(22, 32, 50));
-    draw_rect(fb, 14, 34, 220, 56, C32(82, 132, 198));
-    draw_btn(fb, 18, 38, 26, 20, "<", C32(40, 58, 86), C32(120, 165, 220));
-    draw_text(fb, 50, 44, c->name, C32(255, 235, 130));
-    draw_btn(fb, 204, 38, 26, 20, ">", C32(40, 58, 86), C32(120, 165, 220));
-    draw_text(fb, 20, 64, "BONO:", C32(160, 185, 210));
-    draw_text(fb, 56, 64, c->bonusShort, C32(120, 240, 150));
-    draw_text(fb, 20, 76, "UNICA:", C32(160, 185, 210));
-    draw_text(fb, 62, 76, c->uniqueName, C32(225, 150, 245));
-
-    fill_rect(fb, 14, 94, 220, 34, C32(24, 42, 60));
-    draw_rect(fb, 14, 94, 220, 34, C32(95, 175, 225));
-    draw_text(fb, 20, 97, "MAPA (TRIANGULO):", C32(145, 215, 255));
-    draw_btn(fb, 18, 107, 26, 18, "<", C32(34, 66, 86), C32(110, 195, 235));
-    draw_text(fb, 50, 112, MAP_NAMES[g->menuMap % MAP_COUNT],
-              g->menuMap == MAP_SNOW ? C32(235, 245, 255) : C32(255, 235, 125));
-    draw_btn(fb, 204, 107, 26, 18, ">", C32(34, 66, 86), C32(110, 195, 235));
-
-    const char *modeNames[MENU_OPT_COUNT] = {
-        "LIBRE (0 RIVALES)",
-        "ESCARAMUZA: 1 RIVAL IA",
-        "ESCARAMUZA: 2 RIVALES IA",
-        g->hasSaveFile ? "CARGAR PARTIDA (UX0 OK)" : "CARGAR PARTIDA (VACIA)",
-        "ONLINE LAN: CREAR SALA",
-        "ONLINE LAN: UNIRSE A SALA"
-    };
-
-    fill_rect(fb, 14, 132, 220, 98, C32(20, 30, 46));
-    draw_rect(fb, 14, 132, 220, 98, C32(200, 165, 70));
-    draw_text(fb, 20, 136, "^/v MODO (DS/3DS/VITA):", C32(165, 185, 210));
-    for (int i = 0; i < MENU_OPT_COUNT; i++) {
-        int ry = 148 + i * 13;
-        uint8_t isSel = (i == (int)g->menuOption);
-        if (isSel) fill_rect(fb, 18, ry - 1, 212, 12, C32(40, 68, 108));
-        char line[36];
-        snprintf(line, sizeof(line), "%c %s", isSel ? '>' : ' ', modeNames[i]);
-        draw_text(fb, 20, ry + 1, line, isSel ? C32(255, 235, 115) : C32(180, 195, 215));
+    const char *tabNames[MENU_TAB_COUNT] = {"MAPA", "JUEGO", "PAIS", "ONLINE", "START"};
+    for (int i = 0; i < MENU_TAB_COUNT; i++) {
+        int y0 = 34 + i * 44;
+        uint8_t active = (g->menuTab == i);
+        u32 bg = (i == MENU_TAB_START) ? C32(36, 126, 68) : (active ? C32(48, 86, 146) : C32(24, 36, 58));
+        u32 brd = (i == MENU_TAB_START) ? C32(125, 255, 160) : (active ? C32(255, 215, 86) : C32(78, 108, 152));
+        draw_btn(fb, 12, y0, 136, 38, tabNames[i], bg, brd);
     }
 
-    fill_rect(fb, 244, 34, 222, 152, C32(22, 32, 48));
-    draw_rect(fb, 244, 34, 222, 152, C32(95, 130, 180));
-    draw_text(fb, 252, 42, "RUTA: UX0:DATA/EMPDS/", C32(250, 215, 95));
-    draw_text(fb, 252, 56, "TEXTURES/ Y MUSIC/", C32(250, 215, 95));
-    draw_text(fb, 252, 72, "- CROSS-PLAY: DS/3DS/VITA", C32(145, 235, 255));
-    draw_text(fb, 252, 86, "- A.MP3 ATAQUE / Y.MP3 ORD.", C32(255, 165, 145));
-    draw_text(fb, 252, 100, "- STICK IZQ: CAMARA RAPIDA", C32(140, 235, 165));
-    draw_text(fb, 252, 114, "- STICK DER / TACTIL: CURSOR", C32(140, 235, 165));
-    draw_text(fb, 252, 128, "- X:SEL(2X=GRP)/ORD O:CANC", C32(215, 225, 240));
-    draw_text(fb, 252, 142, "- []:CU ^:MODO START:PAUSA", C32(215, 225, 240));
-    draw_text(fb, 252, 156, "- CABALLO INICIAL=CABALLERO", C32(245, 210, 130));
-    draw_text(fb, 252, 170, "- SIN BOTONES L NI R", C32(130, 235, 145));
+    fill_rect(fb, 158, 34, 308, 220, C32(18, 28, 48));
+    draw_rect(fb, 158, 34, 308, 220, C32(82, 118, 172));
+    fill_rect(fb, 158, 34, 308, 18, C32(32, 52, 88));
+    draw_text(fb, 168, 39, tabNames[g->menuTab % MENU_TAB_COUNT], C32(255, 224, 96));
 
-    fill_rect(fb, 244, 190, 222, 40, C32(20, 30, 46));
-    draw_rect(fb, 244, 190, 222, 40, C32(72, 94, 130));
-    if (g->statusTimer > 0 && g->statusMsg[0]) {
-        draw_text(fb, 252, 206, g->statusMsg, C32(255, 235, 120));
+    char rowLbl[3][44];
+    rowLbl[0][0] = rowLbl[1][0] = rowLbl[2][0] = '\0';
+    if (g->menuTab == MENU_TAB_MAPA) {
+        snprintf(rowLbl[0], sizeof(rowLbl[0]), "< MAPA: %s >", MAP_NAMES[g->menuMap % MAP_COUNT]);
+        if (g->menuMap == MAP_SEED) {
+            snprintf(rowLbl[1], sizeof(rowLbl[1]), "SEMILLA:%06X (%s)", (unsigned)(g->mapSeed & 0xFFFFFFu), BIOME_NAMES[g->menuBiome % BIOME_COUNT]);
+        } else {
+            snprintf(rowLbl[1], sizeof(rowLbl[1]), "BIOMA: %s", g->menuMap == MAP_SNOW ? "NIEVE" : "PRADERA");
+        }
+        snprintf(rowLbl[2], sizeof(rowLbl[2]), "INICIAR PARTIDA AHORA!");
+    } else if (g->menuTab == MENU_TAB_JUEGO) {
+        snprintf(rowLbl[0], sizeof(rowLbl[0]), "< RIVALES IA: %d >", g->rivalCount);
+        snprintf(rowLbl[1], sizeof(rowLbl[1]), "< DIFICULTAD: %s >", DIFF_NAMES[g->difficulty % DIFF_COUNT]);
+        snprintf(rowLbl[2], sizeof(rowLbl[2]), "%s", g->hasSaveFile ? "CARGAR PARTIDA (UX0 OK)" : "UX0 SIN PARTIDA");
+    } else if (g->menuTab == MENU_TAB_PAIS) {
+        const CivDef *c = &CIV_DEFS[g->menuCiv % CIV_COUNT];
+        snprintf(rowLbl[0], sizeof(rowLbl[0]), "< TU PAIS: %s >", c->name);
+        snprintf(rowLbl[1], sizeof(rowLbl[1]), "< RIVAL IA1: %s >", CIV_DEFS[g->aiCiv[1] % CIV_COUNT].name);
+        snprintf(rowLbl[2], sizeof(rowLbl[2]), "< RIVAL IA2: %s >", CIV_DEFS[g->aiCiv[2] % CIV_COUNT].name);
     } else {
-        draw_text(fb, 252, 198, "TOCA UNA OPCION O PULSA X", C32(180, 210, 235));
-        draw_text(fb, 252, 212, "PORT 47777 UDP ACTIVADO", C32(130, 220, 175));
+        snprintf(rowLbl[0], sizeof(rowLbl[0]), "ONLINE WIFI: %s", g->onlineEnabled ? "SI (ACTIVO)" : "NO (LOCAL)");
+        snprintf(rowLbl[1], sizeof(rowLbl[1]), "ROL: %s", g->onlineHostMode ? "CREAR SALA (HOST)" : "UNIRSE A SALA");
+        snprintf(rowLbl[2], sizeof(rowLbl[2]), "CONECTAR SALA WIFI (UDP)");
     }
 
-    draw_btn(fb, 14,  234, 220, 28, "        INICIAR PARTIDA (X)", C32(34, 112, 64), C32(105, 240, 145));
-    draw_btn(fb, 244, 234, 108, 28, "CARGAR UX0", C32(45, 62, 92), C32(120, 175, 235));
-    draw_btn(fb, 358, 234, 108, 28, "SALA LAN", C32(52, 48, 88), C32(155, 145, 235));
+    for (int r = 0; r < 3; r++) {
+        int ry = 56 + r * 54;
+        uint8_t sel = (g->menuRow == r + 1);
+        draw_btn(fb, 164, ry, 296, 42, rowLbl[r],
+                 sel ? C32(46, 82, 134) : C32(26, 40, 66),
+                 sel ? C32(255, 215, 86) : C32(78, 110, 158));
+    }
+
+    const CivDef *c = &CIV_DEFS[g->menuCiv % CIV_COUNT];
+    char sum[52];
+    snprintf(sum, sizeof(sum), "%s | %s | UNICA: %s", c->name, c->bonusShort, c->uniqueName);
+    draw_text_max(fb, 166, 224, sum, 48, C32(140, 235, 175));
+    if (g->statusTimer > 0 && g->statusMsg[0]) {
+        draw_text_max(fb, 166, 238, g->statusMsg, 48, C32(255, 236, 120));
+    } else {
+        draw_text(fb, 166, 238, "TRIANGULO:PANT  START:JUGAR", C32(180, 210, 238));
+    }
 }
 
 void render_vita_frame(const GameState *g, u32 *fb) {
@@ -542,10 +636,10 @@ void render_vita_frame(const GameState *g, u32 *fb) {
 
     const char *ageShort[4] = {"ALTA", "FEUD", "CAST", "IMPE"};
     snprintf(buf, sizeof(buf), "%s %s", CIV_DEFS[f->civ].name, ageShort[f->age]);
-    draw_text_max(fb, 260, 5, buf, 14, C32(135, 215, 255));
+    draw_text_max(fb, 256, 5, buf, 14, C32(135, 215, 255));
 
-    snprintf(buf, sizeof(buf), "B:%d T:%d", f->kills, textures_loaded_count());
-    draw_text(fb, 354, 5, buf, C32(220, 225, 235));
+    snprintf(buf, sizeof(buf), "B:%d T:%d/%d", f->kills, textures_loaded_count(), TEX_SLOT_COUNT);
+    draw_text(fb, 344, 5, buf, C32(220, 228, 238));
 
     draw_btn(fb, 428, 1, 50, 15, "PAUSA", C32(55, 72, 102), C32(215, 175, 85));
 
@@ -593,27 +687,33 @@ void render_vita_frame(const GameState *g, u32 *fb) {
 
             uint8_t t = g->tiles[ty][tx];
             int checker = (tx + ty) & 1;
-            u32 col = checker ? C32(66, 134, 54) : C32(58, 124, 48);
-            u32 brd = C32(50, 108, 42);
+            u32 col = checker ? C32(72, 164, 56) : C32(62, 150, 48);
+            u32 brd = C32(52, 128, 42);
             if (t == TILE_DIRT) {
-                col = C32(132, 110, 74); brd = C32(112, 92, 62);
+                col = C32(154, 126, 78); brd = C32(130, 104, 64);
             } else if (t == TILE_SAND) {
-                col = checker ? C32(194, 174, 118) : C32(184, 164, 110);
-                brd = C32(162, 144, 96);
+                col = checker ? C32(230, 200, 124) : C32(216, 186, 112);
+                brd = C32(188, 160, 96);
             } else if (t == TILE_SNOW) {
-                col = checker ? C32(228, 238, 248) : C32(214, 226, 240);
-                brd = C32(180, 198, 220);
+                col = checker ? C32(236, 246, 255) : C32(220, 234, 248);
+                brd = C32(184, 204, 228);
             } else if (t == TILE_ROCK) {
-                col = C32(108, 102, 96);
-                brd = C32(72, 68, 64);
+                col = C32(124, 118, 112);
+                brd = C32(82, 78, 74);
             } else if (t == TILE_WATER) {
-                if (g->menuMap == MAP_SNOW) {
-                    col = (waterTick + tx + ty) & 1 ? C32(44, 120, 192) : C32(56, 136, 208);
-                    brd = C32(34, 96, 165);
+                if (g->activeBiome == BIOME_SNOW) {
+                    col = (waterTick + tx + ty) & 1 ? C32(48, 138, 220) : C32(64, 156, 236);
+                    brd = C32(36, 110, 188);
                 } else {
-                    col = (waterTick + tx + ty) & 1 ? C32(32, 98, 180) : C32(40, 114, 198);
-                    brd = C32(26, 78, 150);
+                    col = (waterTick + tx + ty) & 1 ? C32(34, 118, 212) : C32(46, 136, 230);
+                    brd = C32(26, 94, 178);
                 }
+            } else if (g->activeBiome == BIOME_DESERT) {
+                col = checker ? C32(226, 194, 112) : C32(212, 180, 102);
+                brd = C32(184, 154, 86);
+            } else if (g->activeBiome == BIOME_SNOW) {
+                col = checker ? C32(224, 238, 252) : C32(208, 224, 242);
+                brd = C32(174, 194, 218);
             }
             if (fog == 1) {
                 col = emp_dim50(col);
@@ -622,22 +722,38 @@ void render_vita_frame(const GameState *g, u32 *fb) {
             draw_iso_diamond_fast(fb, sx, baseSy, col, brd);
 
             if (t == TILE_FOREST) {
-                draw_tree(fb, sx, baseSy + 6, fog, (uint8_t)(g->menuMap == MAP_SNOW));
+                draw_tree(fb, sx, baseSy + 6, fog, g->activeBiome);
             } else if (t == TILE_ROCK) {
-                u32 rk = fog == 2 ? C32(132, 126, 120) : C32(68, 64, 60);
-                u32 rkHi = fog == 2 ? ((g->menuMap == MAP_SNOW) ? C32(235, 242, 250) : C32(178, 172, 166)) : C32(95, 92, 90);
-                fill_rect(fb, sx - 6, baseSy - 2, 12, 8, rk);
-                fill_rect(fb, sx - 3, baseSy - 5, 6, 4, rkHi);
+                const SDTexture *et = textures_get(TEX_ENV_ROCK);
+                if (et) blit_sd_texture(fb, et, sx, baseSy + 6, 0, 0, fog);
+                else {
+                    u32 rk = fog == 2 ? C32(146, 138, 132) : C32(74, 70, 66);
+                    u32 rkHi = fog == 2 ? ((g->activeBiome == BIOME_SNOW) ? C32(240, 246, 255) : C32(194, 188, 180)) : C32(104, 100, 96);
+                    fill_rect(fb, sx - 6, baseSy - 2, 12, 8, rk);
+                    fill_rect(fb, sx - 3, baseSy - 5, 6, 4, rkHi);
+                }
             } else if (t == TILE_BERRY) {
-                fill_rect(fb, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C32(36, 130, 50) : C32(20, 70, 28));
-                put_px(fb, sx - 2, baseSy + 3, C32(220, 40, 60));
-                put_px(fb, sx + 1, baseSy + 4, C32(220, 40, 60));
+                const SDTexture *et = textures_get(TEX_ENV_BERRY);
+                if (et) blit_sd_texture(fb, et, sx, baseSy + 6, 0, 0, fog);
+                else {
+                    fill_rect(fb, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C32(36, 156, 56) : C32(20, 78, 30));
+                    put_px(fb, sx - 2, baseSy + 3, C32(244, 42, 68));
+                    put_px(fb, sx + 1, baseSy + 4, C32(244, 42, 68));
+                }
             } else if (t == TILE_GOLD) {
-                fill_rect(fb, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C32(235, 190, 45) : C32(120, 95, 24));
-                fill_rect(fb, sx - 2, baseSy + 1, 4, 2, C32(255, 238, 130));
+                const SDTexture *et = textures_get(TEX_ENV_GOLD);
+                if (et) blit_sd_texture(fb, et, sx, baseSy + 6, 0, 0, fog);
+                else {
+                    fill_rect(fb, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C32(252, 204, 44) : C32(128, 102, 24));
+                    fill_rect(fb, sx - 2, baseSy + 1, 4, 2, C32(255, 244, 140));
+                }
             } else if (t == TILE_STONE) {
-                fill_rect(fb, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C32(155, 160, 168) : C32(80, 84, 90));
-                fill_rect(fb, sx - 2, baseSy + 1, 4, 2, C32(198, 204, 212));
+                const SDTexture *et = textures_get(TEX_ENV_STONE);
+                if (et) blit_sd_texture(fb, et, sx, baseSy + 6, 0, 0, fog);
+                else {
+                    fill_rect(fb, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C32(174, 180, 190) : C32(88, 92, 98));
+                    fill_rect(fb, sx - 2, baseSy + 1, 4, 2, C32(214, 220, 228));
+                }
             }
         }
     }
@@ -850,36 +966,36 @@ void render_vita_frame(const GameState *g, u32 *fb) {
             if (b >= BLD_TYPE_COUNT) break;
             int bx = 238 + (slot & 3) * 60;
             int by = EMP_HUD_Y + 22 + (slot >> 2) * 23;
-            draw_btn(fb, bx, by, 58, 21, BLD_STATS[b].name, C32(40, 56, 78), C32(110, 145, 190));
+            draw_btn(fb, bx, by, 58, 21, BLD_STATS[b].name, C32(44, 66, 98), C32(120, 165, 222));
         }
         draw_btn(fb, 238 + 3 * 60, EMP_HUD_Y + 22 + 23, 58, 21,
-                 g->buildPage == 0 ? "MAS >" : "< VOLV", C32(55, 70, 98), C32(140, 180, 230));
+                 g->buildPage == 2 ? "< VOLV" : "MAS >", C32(58, 78, 114), C32(150, 195, 245));
     } else if (g->selectedBuilding >= 0 && g->buildings[g->selectedBuilding].active) {
         const Building *sb = &g->buildings[g->selectedBuilding];
         int by0 = EMP_HUD_Y + 22;
         if (sb->type == BLD_TC) {
-            draw_btn(fb, 238, by0, 118, 21, "ALDEANO (50C)", C32(36, 74, 52), C32(80, 190, 120));
-            draw_btn(fb, 358, by0, 118, 21, "AVANZAR EDAD", C32(74, 56, 36), C32(210, 165, 80));
+            draw_btn(fb, 238, by0, 118, 21, "ALDEANO (50C)", C32(36, 86, 56), C32(95, 215, 135));
+            draw_btn(fb, 358, by0, 118, 21, "AVANZAR EDAD", C32(84, 62, 36), C32(225, 175, 85));
         } else if (sb->type == BLD_BARRACKS) {
-            draw_btn(fb, 238, by0, 118, 21, "MILICIA", C32(74, 42, 42), C32(200, 95, 95));
-            draw_btn(fb, 358, by0, 118, 21, "LANCERO", C32(74, 52, 42), C32(200, 125, 95));
+            draw_btn(fb, 238, by0, 118, 21, "MILICIA", C32(88, 44, 44), C32(215, 105, 105));
+            draw_btn(fb, 358, by0, 118, 21, "LANCERO", C32(88, 56, 44), C32(215, 135, 105));
         } else if (sb->type == BLD_RANGE) {
-            draw_btn(fb, 238, by0, 118, 21, "ARQUERO", C32(42, 68, 42), C32(100, 190, 100));
-            draw_btn(fb, 358, by0, 118, 21, "GUERRILLERO", C32(42, 68, 56), C32(100, 190, 150));
+            draw_btn(fb, 238, by0, 118, 21, "ARQUERO", C32(42, 78, 42), C32(105, 205, 105));
+            draw_btn(fb, 358, by0, 118, 21, "GUERRILLERO", C32(42, 78, 62), C32(105, 205, 165));
         } else if (sb->type == BLD_STABLE) {
-            draw_btn(fb, 238, by0, 118, 21, "EXPLORADOR", C32(46, 70, 56), C32(120, 210, 145));
-            draw_btn(fb, 358, by0, 118, 21, "CABALLERO", C32(42, 54, 86), C32(105, 145, 225));
+            draw_btn(fb, 238, by0, 118, 21, "EXPLORADOR", C32(46, 78, 62), C32(125, 220, 155));
+            draw_btn(fb, 358, by0, 118, 21, "CABALLERO", C32(42, 58, 96), C32(115, 160, 235));
         } else if (sb->type == BLD_SIEGE) {
-            draw_btn(fb, 238, by0, 118, 21, "ARIETE", C32(74, 56, 38), C32(195, 145, 85));
-            draw_btn(fb, 358, by0, 118, 21, "MANGONEL", C32(84, 60, 38), C32(215, 155, 85));
+            draw_btn(fb, 238, by0, 118, 21, "ARIETE", C32(84, 62, 38), C32(210, 155, 88));
+            draw_btn(fb, 358, by0, 118, 21, "MANGONEL", C32(94, 66, 38), C32(230, 165, 88));
         } else if (sb->type == BLD_DOCK) {
-            draw_btn(fb, 238, by0, 118, 21, "PESQUERO", C32(34, 68, 96), C32(90, 175, 230));
-            draw_btn(fb, 358, by0, 118, 21, "GALERA", C32(34, 56, 106), C32(90, 145, 240));
+            draw_btn(fb, 238, by0, 118, 21, "PESQUERO", C32(34, 74, 108), C32(95, 185, 240));
+            draw_btn(fb, 358, by0, 118, 21, "GALERA", C32(34, 62, 118), C32(95, 155, 248));
         } else if (sb->type == BLD_CASTLE) {
-            draw_btn(fb, 238, by0, 118, 21, CIV_DEFS[f->civ].uniqueName, C32(86, 52, 92), C32(215, 130, 230));
+            draw_btn(fb, 238, by0, 118, 21, CIV_DEFS[f->civ].uniqueName, C32(96, 54, 104), C32(225, 140, 242));
         } else if (sb->type == BLD_BLACKSMITH) {
-            draw_btn(fb, 238, by0, 118, 21, "+1 ATAQUE", C32(74, 46, 42), C32(210, 115, 95));
-            draw_btn(fb, 358, by0, 118, 21, "+1 ARMADURA", C32(46, 56, 78), C32(125, 160, 215));
+            draw_btn(fb, 238, by0, 118, 21, "+1 ATAQUE", C32(88, 48, 44), C32(225, 120, 100));
+            draw_btn(fb, 358, by0, 118, 21, "+1 ARMADURA", C32(48, 62, 88), C32(135, 175, 230));
         }
         draw_text(fb, 242, EMP_HUD_Y + 49, "TOCA BOTON PARA PRODUCIR", C32(165, 185, 210));
     } else {
@@ -891,11 +1007,23 @@ void render_vita_frame(const GameState *g, u32 *fb) {
     if (g->paused) draw_pause_overlay(g, fb);
     if (g->gameOver) {
         set_clip_y(0, EMP_VITA_H);
-        int ox = (EMP_VITA_W - 180) >> 1, oy = (EMP_VITA_H - 54) >> 1;
-        fill_rect(fb, ox, oy, 180, 54, C32(12, 16, 26));
-        draw_rect(fb, ox, oy, 180, 54, g->playerWon ? C32(250, 200, 60) : C32(230, 60, 60));
-        draw_text(fb, ox + 46, oy + 12, g->playerWon ? "!VICTORIA!" : "DERROTA...", C32(255, 255, 255));
-        draw_text(fb, ox + 28, oy + 32, "PULSA X PARA MENU", C32(180, 200, 220));
+        if (!g->spectateWorld) {
+            int ox = 120, oy = 76;
+            fill_rect(fb, ox, oy, 240, 112, C32(14, 20, 34));
+            draw_rect(fb, ox, oy, 240, 112, g->playerWon ? C32(255, 210, 60) : C32(245, 58, 58));
+            draw_text(fb, ox + 52, oy + 16, g->playerWon ? "!VICTORIA!" : "PERDISTE - CU DESTR.",
+                      g->playerWon ? C32(255, 232, 95) : C32(255, 118, 118));
+            draw_text(fb, ox + 40, oy + 36, "ELIGE UNA OPCION PARA SEGUIR", C32(190, 210, 235));
+            draw_btn(fb, 134, 136, 100, 34, "VER MUNDO",
+                     g->gameOverSel == 0 ? C32(42, 112, 72) : C32(28, 44, 68),
+                     g->gameOverSel == 0 ? C32(125, 255, 165) : C32(95, 130, 180));
+            draw_btn(fb, 246, 136, 100, 34, "VOLVER AL MENU",
+                     g->gameOverSel == 1 ? C32(118, 44, 48) : C32(28, 44, 68),
+                     g->gameOverSel == 1 ? C32(255, 155, 155) : C32(95, 130, 180));
+        } else {
+            draw_btn(fb, 0, 240, EMP_VITA_W, 32, "   MODO OBSERVAR - O / START / TOCAR: VOLVER AL MENU",
+                     C32(28, 44, 72), C32(245, 200, 75));
+        }
     }
     set_clip_y(0, EMP_VITA_H);
 }

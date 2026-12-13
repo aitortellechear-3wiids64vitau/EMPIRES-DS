@@ -16,6 +16,11 @@ static const char *TEX_FILENAMES[TEX_SLOT_COUNT] = {
     "castillo.png",    // Castillo
     "torre.png",       // Torre
     "muro.png",        // Muro / Empalizada
+    "molino.png",      // Molino
+    "granja.png",      // Granja
+    "maderero.png",    // Campamento maderero
+    "minero.png",      // Campamento minero
+    "construccion.png",// Cualquier edificio en construccion
     "aldeano.png",     // Aldeano
     "milicia.png",     // Milicia / Espadachin
     "lancero.png",     // Lancero
@@ -27,7 +32,12 @@ static const char *TEX_FILENAMES[TEX_SLOT_COUNT] = {
     "ariete.png",      // Ariete
     "mangonel.png",    // Mangonel
     "pesquero.png",    // Barco pesquero
-    "galera.png"       // Galera de guerra
+    "galera.png",      // Galera de guerra
+    "arbol.png",       // Arboles
+    "roca.png",        // Rocas decorativas/montana
+    "oro.png",         // Mina de oro (o mina.png)
+    "piedra.png",      // Cantera de piedra
+    "bayas.png"        // Arbusto de bayas
 };
 
 static SDTexture gTextures[TEX_SLOT_COUNT];
@@ -425,6 +435,7 @@ void textures_init(void) {
 
     for (int i = 0; i < TEX_SLOT_COUNT; i++) {
         FILE *f = open_sd_texture(TEX_FILENAMES[i]);
+        if (!f && i == TEX_ENV_GOLD) f = open_sd_texture("mina.png");
         if (!f) continue;
         fseek(f, 0, SEEK_END);
         long sz = ftell(f);

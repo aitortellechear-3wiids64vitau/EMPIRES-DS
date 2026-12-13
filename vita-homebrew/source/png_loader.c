@@ -15,6 +15,11 @@ static const char *TEX_FILENAMES[TEX_SLOT_COUNT] = {
     "castillo.png",
     "torre.png",
     "muro.png",
+    "molino.png",
+    "granja.png",
+    "maderero.png",
+    "minero.png",
+    "construccion.png",
     "aldeano.png",
     "milicia.png",
     "lancero.png",
@@ -26,7 +31,12 @@ static const char *TEX_FILENAMES[TEX_SLOT_COUNT] = {
     "ariete.png",
     "mangonel.png",
     "pesquero.png",
-    "galera.png"
+    "galera.png",
+    "arbol.png",
+    "roca.png",
+    "oro.png",
+    "piedra.png",
+    "bayas.png"
 };
 
 static SDTexture gTextures[TEX_SLOT_COUNT];
@@ -423,6 +433,7 @@ void textures_init(void) {
 
     for (int i = 0; i < TEX_SLOT_COUNT; i++) {
         FILE *f = open_sd_texture(TEX_FILENAMES[i]);
+        if (!f && i == TEX_ENV_GOLD) f = open_sd_texture("mina.png");
         if (!f) continue;
         fseek(f, 0, SEEK_END);
         long sz = ftell(f);

@@ -35,8 +35,40 @@ typedef enum {
     MAP_ISLANDS,
     MAP_PASS,
     MAP_SNOW,
+    MAP_SEED,
     MAP_COUNT
 } MapType;
+
+typedef enum {
+    BIOME_GRASS = 0,
+    BIOME_DESERT,
+    BIOME_SNOW,
+    BIOME_COUNT
+} MapBiome;
+
+typedef enum {
+    DIFF_EASY = 0,
+    DIFF_NORMAL,
+    DIFF_HARD,
+    DIFF_PEACEFUL,
+    DIFF_COUNT
+} DifficultyId;
+
+typedef enum {
+    SCREEN_INTRO = 0,
+    SCREEN_TITLE,
+    SCREEN_MENU,
+    SCREEN_GAME
+} AppScreen;
+
+typedef enum {
+    MENU_TAB_MAPA = 0,
+    MENU_TAB_JUEGO,
+    MENU_TAB_PAIS,
+    MENU_TAB_ONLINE,
+    MENU_TAB_START,
+    MENU_TAB_COUNT
+} MenuTab;
 
 typedef enum {
     FACTION_PLAYER = 0,
@@ -93,6 +125,10 @@ typedef enum {
     BLD_CASTLE,
     BLD_TOWER,
     BLD_WALL,
+    BLD_MILL,
+    BLD_FARM,
+    BLD_LUMBER_CAMP,
+    BLD_MINING_CAMP,
     BLD_TYPE_COUNT
 } BuildingType;
 
@@ -104,16 +140,6 @@ typedef enum {
     USTATE_BUILD,
     USTATE_ATTACK
 } UnitState;
-
-typedef enum {
-    MENU_OPT_SOLO_0 = 0,
-    MENU_OPT_SOLO_1,
-    MENU_OPT_SOLO_2,
-    MENU_OPT_LOAD_SD,
-    MENU_OPT_LAN_HOST,
-    MENU_OPT_LAN_JOIN,
-    MENU_OPT_COUNT
-} MenuOption;
 
 typedef struct {
     const char *name;
@@ -187,6 +213,7 @@ typedef struct {
     int16_t queueType;
     int16_t queueTimer;
     int16_t atkCooldown;
+    int16_t foodLeft;
 } Building;
 
 typedef struct {
@@ -220,9 +247,16 @@ typedef struct {
 
 typedef struct GameState {
     uint8_t inMenu;
+    AppScreen screen;
+    uint8_t introDone;
+    uint16_t introTimer;
+    MenuTab menuTab;
+    uint8_t menuRow;
     uint8_t paused;
     uint8_t gameOver;
     uint8_t playerWon;
+    uint8_t spectateWorld;
+    uint8_t gameOverSel;
     uint8_t gameOnBottom;
     uint8_t buildMenuOpen;
     uint8_t buildPage;
@@ -231,9 +265,16 @@ typedef struct GameState {
     uint8_t rivalCount;
     uint8_t localFaction;
     uint8_t isNew3ds;
-    MenuOption menuOption;
+    DifficultyId difficulty;
     CivId menuCiv;
+    CivId aiCiv[3];
     MapType menuMap;
+    MapBiome menuBiome;
+    MapBiome activeBiome;
+    uint32_t mapSeed;
+    uint8_t onlineEnabled;
+    uint8_t onlineIsWifi;
+    uint8_t onlineHostMode;
     uint8_t selectHeldUsed;
     uint8_t pauseSel;
     uint8_t hasSaveFile;
@@ -286,6 +327,7 @@ static inline int game_view_h(const GameState *g) {
 }
 
 void game_init_menu(GameState *g);
+void game_reroll_seed(GameState *g);
 void game_start_match(GameState *g);
 void game_start_match_seeded(GameState *g, CivId p1Civ, CivId p2Civ, uint32_t seed);
 void game_start_match_full(GameState *g, CivId p1Civ, CivId p2Civ, MapType mapType, uint32_t seed);

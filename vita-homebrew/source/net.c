@@ -1,5 +1,6 @@
 #include "net.h"
 #include "game.h"
+#include "music.h"
 #include <psp2/sysmodule.h>
 #include <psp2/net/net.h>
 #include <psp2/net/netctl.h>
@@ -329,9 +330,11 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
             lan->matchSeed = hdr->seed;
             g->localFaction = FACTION_AI1;
             g->rivalCount = 1;
+            g->difficulty = DIFF_NORMAL;
             g->menuCiv = (CivId)((hdr->extra & 0x0Fu) % CIV_COUNT);
             MapType mtype = (MapType)(((hdr->extra >> 4) & 0x0Fu) % MAP_COUNT);
             game_start_match_full(g, (CivId)(hdr->civ % CIV_COUNT), g->menuCiv, mtype, hdr->seed);
+            music_set_mode(MUSIC_MODE_GAME);
             break;
         }
     }
@@ -368,7 +371,7 @@ void lan_tick_match(LanSession *lan, GameState *g) {
             int bc = ws->bldCount > MAX_BUILDINGS ? MAX_BUILDINGS : ws->bldCount;
             for (int i = 0; i < bc; i++) {
                 const NetBldSnap *bs = &ws->blds[i];
-                if (bs->idx >= MAX_BUILDINGS) continue;
+                if (bs->idx >= MAX_BUILDINGS || bs->type >= BLD_TYPE_COUNT) continue;
                 Building *b = &g->buildings[bs->idx];
                 b->active = 1;
                 b->owner = bs->owner;
@@ -394,7 +397,7 @@ void lan_tick_match(LanSession *lan, GameState *g) {
             int cnt = uc->count > UNITS_PER_CHUNK ? UNITS_PER_CHUNK : uc->count;
             for (int i = 0; i < cnt; i++) {
                 const NetUnitSnap *us = &uc->units[i];
-                if (us->idx >= MAX_UNITS) continue;
+                if (us->idx >= MAX_UNITS || us->type >= UNIT_TYPE_COUNT) continue;
                 Unit *u = &g->units[us->idx];
                 int32_t newX = ((int32_t)us->xTile8) << 4;
                 int32_t newY = ((int32_t)us->yTile8) << 4;

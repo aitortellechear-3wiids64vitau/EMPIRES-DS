@@ -101,12 +101,12 @@ static void draw_iso_diamond_outline(u16 *fb, int fbW, int fbH, int cx, int topY
 }
 
 static u16 faction_color(uint8_t owner) {
-    if (owner == FACTION_PLAYER) return C16(44, 136, 255);
-    if (owner == FACTION_AI1) return C16(232, 56, 56);
-    return C16(240, 184, 40);
+    if (owner == FACTION_PLAYER) return C16(40, 152, 255);
+    if (owner == FACTION_AI1) return C16(248, 52, 56);
+    return C16(255, 200, 28);
 }
 
-static void blit_sd_texture(u16 *fb, int fbW, int fbH, const SDTexture *tex, int sx, int bottomY, u16 teamCol, uint8_t flipX) {
+static void blit_sd_texture(u16 *fb, int fbW, int fbH, const SDTexture *tex, int sx, int bottomY, u16 teamCol, uint8_t flipX, uint8_t fogState) {
     int w = tex->width;
     int h = tex->height;
     int x0 = sx - (w >> 1);
@@ -124,76 +124,119 @@ static void blit_sd_texture(u16 *fb, int fbW, int fbH, const SDTexture *tex, int
         if (flipX) {
             for (int tx = tx0; tx < tx1; tx++) {
                 int sIdx = w - 1 - tx;
-                if (alphaRow[sIdx]) dstRow[tx] = srcRow[sIdx];
+                if (alphaRow[sIdx]) {
+                    u16 c = srcRow[sIdx];
+                    dstRow[tx] = (fogState == 1) ? (u16)((c >> 1) & 0x7BEFu) : c;
+                }
             }
         } else {
             for (int tx = tx0; tx < tx1; tx++) {
-                if (alphaRow[tx]) dstRow[tx] = srcRow[tx];
+                if (alphaRow[tx]) {
+                    u16 c = srcRow[tx];
+                    dstRow[tx] = (fogState == 1) ? (u16)((c >> 1) & 0x7BEFu) : c;
+                }
             }
         }
     }
-    fill_rect(fb, fbW, fbH, sx - 3, bottomY - 1, 7, 3, teamCol);
-    draw_rect(fb, fbW, fbH, sx - 3, bottomY - 1, 7, 3, C16(16, 20, 28));
+    if (teamCol) {
+        fill_rect(fb, fbW, fbH, sx - 3, bottomY - 1, 7, 3, teamCol);
+        draw_rect(fb, fbW, fbH, sx - 3, bottomY - 1, 7, 3, C16(16, 20, 28));
+    }
 }
 
-static void draw_tree(u16 *fb, int fbW, int fbH, int sx, int sy, uint8_t fogState, uint8_t isSnow) {
-    fill_rect(fb, fbW, fbH, sx - 3, sy + 1, 7, 2, isSnow ? C16(130, 148, 170) : C16(24, 48, 22));
-    u16 trunk = fogState == 2 ? C16(104, 66, 36) : C16(52, 34, 20);
-    u16 leaf1 = isSnow ? (fogState == 2 ? C16(28, 86, 74) : C16(16, 48, 42))
-                       : (fogState == 2 ? C16(28, 108, 40) : C16(16, 58, 22));
-    u16 leaf2 = isSnow ? (fogState == 2 ? C16(44, 118, 102) : C16(24, 64, 56))
-                       : (fogState == 2 ? C16(46, 152, 58) : C16(26, 82, 32));
-    u16 leaf3 = isSnow ? (fogState == 2 ? C16(225, 238, 248) : C16(112, 122, 134))
-                       : (fogState == 2 ? C16(72, 180, 78) : C16(38, 98, 42));
+static void draw_tree(u16 *fb, int fbW, int fbH, int sx, int sy, uint8_t fogState, uint8_t biome) {
+    uint8_t isSnow = (biome == BIOME_SNOW);
+    uint8_t isDesert = (biome == BIOME_DESERT);
+    fill_rect(fb, fbW, fbH, sx - 3, sy + 1, 7, 2, isSnow ? C16(140, 162, 188) : (isDesert ? C16(150, 120, 62) : C16(24, 62, 22)));
+    u16 trunk = fogState == 2 ? C16(126, 78, 38) : C16(64, 40, 20);
+    if (isDesert) {
+        u16 palm1 = fogState == 2 ? C16(44, 178, 56) : C16(22, 92, 28);
+        u16 palm2 = fogState == 2 ? C16(92, 212, 72) : C16(46, 108, 36);
+        fill_rect(fb, fbW, fbH, sx - 1, sy - 11, 3, 12, trunk);
+        fill_rect(fb, fbW, fbH, sx - 7, sy - 14, 15, 4, palm1);
+        fill_rect(fb, fbW, fbH, sx - 4, sy - 17, 9, 4, palm2);
+        return;
+    }
+    u16 leaf1 = isSnow ? (fogState == 2 ? C16(28, 114, 96) : C16(16, 58, 48))
+                       : (fogState == 2 ? C16(32, 148, 44) : C16(16, 74, 24));
+    u16 leaf2 = isSnow ? (fogState == 2 ? C16(48, 152, 128) : C16(24, 78, 66))
+                       : (fogState == 2 ? C16(56, 192, 66) : C16(28, 98, 34));
+    u16 leaf3 = isSnow ? (fogState == 2 ? C16(234, 246, 255) : C16(118, 130, 144))
+                       : (fogState == 2 ? C16(92, 224, 88) : C16(44, 114, 44));
     fill_rect(fb, fbW, fbH, sx - 1, sy - 6, 3, 7, trunk);
     fill_rect(fb, fbW, fbH, sx - 6, sy - 12, 13, 6, leaf1);
     fill_rect(fb, fbW, fbH, sx - 4, sy - 16, 9, 5, leaf2);
     fill_rect(fb, fbW, fbH, sx - 2, sy - 19, 5, 3, leaf3);
     if (isSnow && fogState == 2) {
-        put_px(fb, fbW, fbH, sx - 4, sy - 12, C16(232, 242, 252));
-        put_px(fb, fbW, fbH, sx + 3, sy - 12, C16(232, 242, 252));
+        put_px(fb, fbW, fbH, sx - 4, sy - 12, C16(240, 248, 255));
+        put_px(fb, fbW, fbH, sx + 3, sy - 12, C16(240, 248, 255));
     }
 }
 
 static void draw_building_sprite(u16 *fb, int fbW, int fbH, const Building *b, int sx, int sy, int32_t frame) {
     u16 team = faction_color(b->owner);
-    TexSlot slot = (TexSlot)(TEX_BLD_TC + b->type);
+    TexSlot slot = b->built ? (TexSlot)(TEX_BLD_TC + b->type) : TEX_BLD_CONSTRUCTION;
     const SDTexture *sdTex = textures_get(slot);
 
     int w = BLD_STATS[b->type].size * 12;
-    int h = (b->type == BLD_CASTLE || b->type == BLD_TC) ? 18 : (b->type == BLD_TOWER ? 22 : (b->type == BLD_WALL ? 9 : 13));
+    int h = (b->type == BLD_CASTLE || b->type == BLD_TC) ? 18 :
+            (b->type == BLD_TOWER ? 22 : (b->type == BLD_WALL ? 9 : (b->type == BLD_FARM ? 10 : 14)));
     if (b->type == BLD_HOUSE) { w = 13; h = 10; }
 
-    fill_rect(fb, fbW, fbH, sx - (w >> 1) + 2, sy, w, 3, C16(20, 26, 20));
+    fill_rect(fb, fbW, fbH, sx - (w >> 1) + 2, sy, w, 3, C16(18, 26, 18));
 
-    if (sdTex && b->built) {
-        blit_sd_texture(fb, fbW, fbH, sdTex, sx, sy, team, 0);
+    if (sdTex) {
+        blit_sd_texture(fb, fbW, fbH, sdTex, sx, sy, team, 0, 2);
         w = sdTex->width;
         h = sdTex->height;
+    } else if (!b->built) {
+        fill_rect(fb, fbW, fbH, sx - (w >> 1), sy - h, w, h, C16(156, 118, 66));
+        fill_rect(fb, fbW, fbH, sx - (w >> 1) + 2, sy - h + 2, w - 4, h - 4, C16(118, 86, 46));
+        fill_rect(fb, fbW, fbH, sx - (w >> 1), sy - (h >> 1), w, 2, C16(225, 182, 92));
+        fill_rect(fb, fbW, fbH, sx - 1, sy - h - 3, 2, h + 3, C16(225, 182, 92));
+        draw_rect(fb, fbW, fbH, sx - (w >> 1), sy - h, w, h, C16(72, 52, 28));
+        fill_rect(fb, fbW, fbH, sx + 1, sy - h - 5, 4, 3, team);
+    } else if (b->type == BLD_FARM) {
+        fill_rect(fb, fbW, fbH, sx - 12, sy - 10, 24, 10, C16(132, 92, 46));
+        draw_rect(fb, fbW, fbH, sx - 12, sy - 10, 24, 10, C16(178, 128, 64));
+        for (int r = 0; r < 3; r++) {
+            fill_rect(fb, fbW, fbH, sx - 10, sy - 8 + r * 3, 20, 2, (r & 1) ? C16(242, 208, 62) : C16(108, 198, 68));
+        }
+        fill_rect(fb, fbW, fbH, sx - 11, sy - 13, 4, 3, team);
     } else {
-        u16 wall = b->built ? C16(196, 184, 156) : C16(126, 112, 88);
-        u16 wallShade = b->built ? C16(146, 136, 114) : C16(96, 86, 68);
-        u16 roof = b->built ? team : C16(116, 96, 64);
-        if (b->type == BLD_DOCK) wall = C16(132, 92, 54);
+        u16 wall = C16(218, 204, 172);
+        u16 wallShade = C16(166, 152, 126);
+        u16 roof = team;
+        if (b->type == BLD_DOCK || b->type == BLD_LUMBER_CAMP) wall = C16(162, 112, 60);
+        if (b->type == BLD_MINING_CAMP) wall = C16(146, 152, 162);
 
         fill_rect(fb, fbW, fbH, sx - (w >> 1), sy - h, w, h, wall);
         fill_rect(fb, fbW, fbH, sx, sy - h, w >> 1, h, wallShade);
         fill_rect(fb, fbW, fbH, sx - (w >> 1) - 1, sy - h - 4, w + 2, 5, roof);
-        if (b->type == BLD_CASTLE || b->type == BLD_TOWER || b->type == BLD_TC) {
+        if (b->type == BLD_MILL) {
+            fill_rect(fb, fbW, fbH, sx - 6, sy - h - 6, 12, 2, C16(245, 232, 195));
+            fill_rect(fb, fbW, fbH, sx - 1, sy - h - 10, 2, 10, C16(245, 232, 195));
+        } else if (b->type == BLD_LUMBER_CAMP) {
+            fill_rect(fb, fbW, fbH, sx - 6, sy - 4, 5, 4, C16(126, 76, 36));
+            fill_rect(fb, fbW, fbH, sx + 2, sy - 3, 5, 3, C16(146, 92, 46));
+        } else if (b->type == BLD_MINING_CAMP) {
+            fill_rect(fb, fbW, fbH, sx - 4, sy - 6, 8, 6, C16(44, 46, 52));
+            fill_rect(fb, fbW, fbH, sx - 2, sy - 4, 4, 3, C16(250, 204, 48));
+        } else if (b->type == BLD_CASTLE || b->type == BLD_TOWER || b->type == BLD_TC) {
             for (int m = -(w >> 1); m < (w >> 1); m += 4) {
                 fill_rect(fb, fbW, fbH, sx + m, sy - h - 6, 2, 2, wall);
             }
-            fill_rect(fb, fbW, fbH, sx - 2, sy - 7, 4, 7, C16(64, 44, 28));
+            fill_rect(fb, fbW, fbH, sx - 2, sy - 7, 4, 7, C16(74, 48, 28));
         }
         draw_rect(fb, fbW, fbH, sx - (w >> 1), sy - h, w, h, C16(38, 34, 28));
-        fill_rect(fb, fbW, fbH, sx, sy - h - 11, 1, 6, C16(220, 220, 220));
+        fill_rect(fb, fbW, fbH, sx, sy - h - 11, 1, 6, C16(235, 235, 235));
         fill_rect(fb, fbW, fbH, sx + 1, sy - h - 11, 4, 3, team);
     }
 
     if (b->hp < (b->maxHp >> 1)) {
         int flick = (frame >> 2) & 3;
-        fill_rect(fb, fbW, fbH, sx - 4 + flick, sy - h + 2, 3, 4, C16(250, 120, 20));
-        fill_rect(fb, fbW, fbH, sx - 3 + flick, sy - h + 1, 2, 2, C16(255, 230, 60));
+        fill_rect(fb, fbW, fbH, sx - 4 + flick, sy - h + 2, 3, 4, C16(255, 128, 20));
+        fill_rect(fb, fbW, fbH, sx - 3 + flick, sy - h + 1, 2, 2, C16(255, 236, 68));
     }
 
     if (b->selected) {
@@ -202,8 +245,8 @@ static void draw_building_sprite(u16 *fb, int fbW, int fbH, const Building *b, i
     if (b->hp < b->maxHp) {
         int bw = w > 24 ? 24 : w;
         int filled = (b->hp * bw) / b->maxHp;
-        fill_rect(fb, fbW, fbH, sx - (bw >> 1), sy - h - 8, bw, 2, C16(120, 20, 20));
-        fill_rect(fb, fbW, fbH, sx - (bw >> 1), sy - h - 8, filled, 2, C16(50, 235, 70));
+        fill_rect(fb, fbW, fbH, sx - (bw >> 1), sy - h - 8, bw, 2, C16(140, 20, 20));
+        fill_rect(fb, fbW, fbH, sx - (bw >> 1), sy - h - 8, filled, 2, C16(56, 245, 76));
     }
 }
 
@@ -223,7 +266,7 @@ static void draw_unit_sprite(u16 *fb, int fbW, int fbH, const Unit *u, int sx, i
     }
 
     if (sdTex) {
-        blit_sd_texture(fb, fbW, fbH, sdTex, sx, sy + step, team, u->facingLeft);
+        blit_sd_texture(fb, fbW, fbH, sdTex, sx, sy + step, team, u->facingLeft, 2);
     } else if (u->type == UNIT_FISHING || u->type == UNIT_GALLEY) {
         fill_rect(fb, fbW, fbH, sx - 7, sy - 4 + step, 14, 4, C16(136, 86, 46));
         put_px(fb, fbW, fbH, sx + dir * 7, sy - 5 + step, C16(168, 108, 60));
@@ -371,26 +414,26 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
 
             uint8_t t = g->tiles[ty][tx];
             int checker = (tx + ty) & 1;
-            u16 col = checker ? C16(66, 134, 54) : C16(58, 124, 48);
-            u16 brd = C16(50, 108, 42);
+            u16 col = checker ? C16(74, 178, 56) : C16(64, 164, 48);
+            u16 brd = C16(48, 136, 38);
             if (t == TILE_DIRT) {
-                col = C16(132, 110, 74); brd = C16(112, 92, 62);
+                col = C16(162, 128, 76); brd = C16(134, 104, 58);
             } else if (t == TILE_SAND) {
-                col = checker ? C16(194, 174, 118) : C16(184, 164, 110);
-                brd = C16(162, 144, 96);
+                col = checker ? C16(234, 198, 108) : C16(222, 184, 96);
+                brd = C16(192, 156, 76);
             } else if (t == TILE_SNOW) {
-                col = checker ? C16(228, 238, 248) : C16(214, 226, 240);
-                brd = C16(180, 198, 220);
+                col = checker ? C16(236, 246, 255) : C16(218, 234, 248);
+                brd = C16(176, 200, 226);
             } else if (t == TILE_ROCK) {
-                col = C16(108, 102, 96);
-                brd = C16(72, 68, 64);
+                col = C16(120, 114, 108);
+                brd = C16(80, 76, 72);
             } else if (t == TILE_WATER) {
-                if (g->menuMap == MAP_SNOW) {
-                    col = (waterTick + tx + ty) & 1 ? C16(44, 120, 192) : C16(56, 136, 208);
-                    brd = C16(34, 96, 165);
+                if (g->activeBiome == BIOME_SNOW) {
+                    col = (waterTick + tx + ty) & 1 ? C16(52, 156, 236) : C16(68, 176, 250);
+                    brd = C16(36, 122, 198);
                 } else {
-                    col = (waterTick + tx + ty) & 1 ? C16(32, 98, 180) : C16(40, 114, 198);
-                    brd = C16(26, 78, 150);
+                    col = (waterTick + tx + ty) & 1 ? C16(34, 132, 226) : C16(46, 152, 242);
+                    brd = C16(24, 104, 188);
                 }
             }
             if (fog == 1) {
@@ -400,22 +443,40 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
             draw_iso_diamond_fast(fb, fbW, fbH, sx, baseSy, col, brd);
 
             if (t == TILE_FOREST) {
-                draw_tree(fb, fbW, fbH, sx, baseSy + 6, fog, (uint8_t)(g->menuMap == MAP_SNOW));
+                const SDTexture *et = textures_get(TEX_ENV_TREE);
+                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                else draw_tree(fb, fbW, fbH, sx, baseSy + 6, fog, g->activeBiome);
             } else if (t == TILE_ROCK) {
-                u16 rk = fog == 2 ? C16(132, 126, 120) : C16(68, 64, 60);
-                u16 rkHi = fog == 2 ? ((g->menuMap == MAP_SNOW) ? C16(235, 242, 250) : C16(178, 172, 166)) : C16(95, 92, 90);
-                fill_rect(fb, fbW, fbH, sx - 6, baseSy - 2, 12, 8, rk);
-                fill_rect(fb, fbW, fbH, sx - 3, baseSy - 5, 6, 4, rkHi);
+                const SDTexture *et = textures_get(TEX_ENV_ROCK);
+                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                else {
+                    u16 rk = fog == 2 ? C16(146, 140, 134) : C16(72, 68, 64);
+                    u16 rkHi = fog == 2 ? ((g->activeBiome == BIOME_SNOW) ? C16(242, 248, 255) : C16(196, 190, 184)) : C16(100, 96, 94);
+                    fill_rect(fb, fbW, fbH, sx - 6, baseSy - 2, 12, 8, rk);
+                    fill_rect(fb, fbW, fbH, sx - 3, baseSy - 5, 6, 4, rkHi);
+                }
             } else if (t == TILE_BERRY) {
-                fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(36, 130, 50) : C16(20, 70, 28));
-                put_px(fb, fbW, fbH, sx - 2, baseSy + 3, C16(220, 40, 60));
-                put_px(fb, fbW, fbH, sx + 1, baseSy + 4, C16(220, 40, 60));
+                const SDTexture *et = textures_get(TEX_ENV_BERRY);
+                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                else {
+                    fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(34, 166, 58) : C16(18, 84, 30));
+                    put_px(fb, fbW, fbH, sx - 2, baseSy + 3, C16(248, 36, 72));
+                    put_px(fb, fbW, fbH, sx + 1, baseSy + 4, C16(248, 36, 72));
+                }
             } else if (t == TILE_GOLD) {
-                fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(235, 190, 45) : C16(120, 95, 24));
-                fill_rect(fb, fbW, fbH, sx - 2, baseSy + 1, 4, 2, C16(255, 238, 130));
+                const SDTexture *et = textures_get(TEX_ENV_GOLD);
+                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                else {
+                    fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(255, 206, 28) : C16(128, 102, 18));
+                    fill_rect(fb, fbW, fbH, sx - 2, baseSy + 1, 4, 2, C16(255, 248, 144));
+                }
             } else if (t == TILE_STONE) {
-                fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(155, 160, 168) : C16(80, 84, 90));
-                fill_rect(fb, fbW, fbH, sx - 2, baseSy + 1, 4, 2, C16(198, 204, 212));
+                const SDTexture *et = textures_get(TEX_ENV_STONE);
+                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                else {
+                    fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(174, 182, 194) : C16(88, 92, 98));
+                    fill_rect(fb, fbW, fbH, sx - 2, baseSy + 1, 4, 2, C16(224, 232, 242));
+                }
             }
         }
     }
@@ -527,30 +588,44 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
 
     if (g->paused) draw_pause_overlay(g, fb, fbW, fbH);
     if (g->gameOver) {
-        int ox = (fbW - 152) >> 1, oy = (fbH - 46) >> 1;
-        fill_rect(fb, fbW, fbH, ox, oy, 152, 46, C16(12, 16, 26));
-        draw_rect(fb, fbW, fbH, ox, oy, 152, 46, g->playerWon ? C16(250, 200, 60) : C16(230, 60, 60));
-        draw_text(fb, fbW, fbH, ox + 32, oy + 10, g->playerWon ? "!VICTORIA!" : "DERROTA...", C16(255, 255, 255));
-        draw_text(fb, fbW, fbH, ox + 14, oy + 26, "PULSA A PARA MENU", C16(180, 200, 220));
+        if (!g->spectateWorld) {
+            int ox = (fbW - 188) >> 1, oy = (fbH - 84) >> 1;
+            fill_rect(fb, fbW, fbH, ox, oy, 188, 84, C16(14, 20, 34));
+            draw_rect(fb, fbW, fbH, ox, oy, 188, 84, g->playerWon ? C16(255, 210, 60) : C16(245, 58, 58));
+            draw_rect(fb, fbW, fbH, ox + 2, oy + 2, 184, 80, C16(85, 115, 165));
+            draw_text(fb, fbW, fbH, ox + 22, oy + 12, g->playerWon ? "!VICTORIA!" : "PERDISTE - CU DESTR.",
+                      g->playerWon ? C16(255, 232, 95) : C16(255, 118, 118));
+            draw_text(fb, fbW, fbH, ox + 24, oy + 26, "FIN DE LA PARTIDA", C16(205, 222, 242));
+            draw_btn(fb, fbW, fbH, ox + 8, oy + 44, 82, 32, "VER MUNDO",
+                     g->gameOverSel == 0 ? C16(42, 112, 72) : C16(28, 44, 68),
+                     g->gameOverSel == 0 ? C16(125, 255, 165) : C16(95, 130, 180));
+            draw_btn(fb, fbW, fbH, ox + 98, oy + 44, 82, 32, "AL MENU",
+                     g->gameOverSel == 1 ? C16(118, 44, 48) : C16(28, 44, 68),
+                     g->gameOverSel == 1 ? C16(255, 155, 155) : C16(95, 130, 180));
+        } else {
+            fill_rect(fb, fbW, fbH, 8, fbH - 18, fbW - 16, 14, C16(14, 22, 36));
+            draw_rect(fb, fbW, fbH, 8, fbH - 18, fbW - 16, 14, C16(245, 200, 75));
+            draw_text(fb, fbW, fbH, 16, fbH - 14, "MODO OBSERVAR - B/START: MENU", C16(255, 236, 125));
+        }
     }
 }
 
 static void draw_res_icon(u16 *fb, int x, int y, int kind) {
     if (kind == 0) {
-        fill_rect(fb, DS_W, DS_H, x, y + 1, 6, 4, C16(145, 92, 48));
-        fill_rect(fb, DS_W, DS_H, x + 4, y + 1, 2, 4, C16(198, 148, 86));
+        fill_rect(fb, DS_W, DS_H, x, y + 1, 6, 4, C16(165, 102, 48));
+        fill_rect(fb, DS_W, DS_H, x + 4, y + 1, 2, 4, C16(218, 162, 92));
     } else if (kind == 1) {
-        fill_rect(fb, DS_W, DS_H, x + 1, y + 1, 4, 5, C16(220, 52, 58));
-        put_px(fb, DS_W, DS_H, x + 2, y, C16(72, 200, 72));
+        fill_rect(fb, DS_W, DS_H, x + 1, y + 1, 4, 5, C16(242, 52, 58));
+        put_px(fb, DS_W, DS_H, x + 2, y, C16(82, 224, 82));
     } else if (kind == 2) {
-        fill_rect(fb, DS_W, DS_H, x + 1, y + 1, 4, 4, C16(245, 200, 48));
-        put_px(fb, DS_W, DS_H, x + 2, y + 2, C16(255, 246, 170));
+        fill_rect(fb, DS_W, DS_H, x + 1, y + 1, 4, 4, C16(255, 212, 42));
+        put_px(fb, DS_W, DS_H, x + 2, y + 2, C16(255, 250, 180));
     } else if (kind == 3) {
-        fill_rect(fb, DS_W, DS_H, x, y + 1, 5, 4, C16(160, 168, 178));
-        put_px(fb, DS_W, DS_H, x + 1, y + 2, C16(215, 222, 232));
+        fill_rect(fb, DS_W, DS_H, x, y + 1, 5, 4, C16(175, 185, 198));
+        put_px(fb, DS_W, DS_H, x + 1, y + 2, C16(228, 236, 245));
     } else {
-        fill_rect(fb, DS_W, DS_H, x + 1, y + 1, 4, 3, C16(105, 225, 130));
-        fill_rect(fb, DS_W, DS_H, x, y + 4, 6, 2, C16(70, 165, 95));
+        fill_rect(fb, DS_W, DS_H, x + 1, y + 1, 4, 3, C16(115, 240, 142));
+        fill_rect(fb, DS_W, DS_H, x, y + 4, 6, 2, C16(78, 185, 104));
     }
 }
 
@@ -569,14 +644,14 @@ static void refresh_minimap_cache(const GameState *g) {
         for (int x = 0; x < MAP_SIZE; x++) {
             if (g->fog[y][x] == 0) continue;
             uint8_t t = g->tiles[y][x];
-            u16 mc = C16(52, 112, 46);
-            if (t == TILE_WATER) mc = C16(34, 96, 180);
-            else if (t == TILE_SAND) mc = C16(175, 155, 105);
-            else if (t == TILE_SNOW) mc = C16(220, 232, 244);
-            else if (t == TILE_ROCK) mc = C16(110, 104, 98);
-            else if (t == TILE_FOREST) mc = (g->menuMap == MAP_SNOW) ? C16(32, 92, 78) : C16(24, 72, 28);
-            else if (t == TILE_GOLD) mc = C16(235, 190, 45);
-            else if (t == TILE_STONE) mc = C16(155, 160, 168);
+            u16 mc = C16(62, 152, 48);
+            if (t == TILE_WATER) mc = C16(34, 128, 224);
+            else if (t == TILE_SAND) mc = C16(226, 188, 98);
+            else if (t == TILE_SNOW) mc = C16(232, 244, 255);
+            else if (t == TILE_ROCK) mc = C16(120, 114, 108);
+            else if (t == TILE_FOREST) mc = (g->activeBiome == BIOME_SNOW) ? C16(34, 122, 98) : C16(24, 104, 32);
+            else if (t == TILE_GOLD) mc = C16(255, 206, 28);
+            else if (t == TILE_STONE) mc = C16(172, 180, 192);
             row[(x * 72) >> 6] = mc;
         }
     }
@@ -654,26 +729,28 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     draw_text(fb, DS_W, DS_H, 5, 108, ageNames[f->age], C16(245, 205, 90));
     snprintf(buf, sizeof(buf), "BAJAS:%d", f->kills);
     draw_text(fb, DS_W, DS_H, 5, 119, buf, C16(210, 220, 230));
-    snprintf(buf, sizeof(buf), "TEX:%d/23", textures_loaded_count());
-    draw_text(fb, DS_W, DS_H, 5, 130, buf, C16(140, 220, 185));
+    snprintf(buf, sizeof(buf), "TEX:%d/%d", textures_loaded_count(), TEX_SLOT_COUNT);
+    draw_text(fb, DS_W, DS_H, 5, 130, buf, C16(150, 238, 195));
     draw_text(fb, DS_W, DS_H, 5, 140,
               g->lan.state == LAN_PLAYING ? "LAN OK" : (g->isNew3ds ? "N3DS OK" : "3DS OK"),
-              C16(150, 175, 215));
-    draw_text(fb, DS_W, DS_H, 5, 150, "START:PAUS", C16(230, 195, 95));
+              C16(155, 188, 232));
+    draw_text(fb, DS_W, DS_H, 5, 150, "START:PAUS", C16(245, 205, 95));
 
-    fill_rect(fb, DS_W, DS_H, 82, 19, 170, 141, C16(20, 28, 42));
-    draw_rect(fb, DS_W, DS_H, 82, 19, 170, 141, C16(72, 94, 130));
+    fill_rect(fb, DS_W, DS_H, 82, 19, 170, 141, C16(20, 30, 48));
+    draw_rect(fb, DS_W, DS_H, 82, 19, 170, 141, C16(78, 108, 154));
     if (g->buildMenuOpen) {
-        snprintf(buf, sizeof(buf), "OBRAS P.%d/2:", g->buildPage + 1);
-        draw_text(fb, DS_W, DS_H, 86, 21, buf, C16(250, 210, 90));
+        snprintf(buf, sizeof(buf), "OBRAS P.%d/3:", (g->buildPage % 3) + 1);
+        draw_text(fb, DS_W, DS_H, 86, 21, buf, C16(255, 218, 92));
         for (int slot = 0; slot < 7; slot++) {
             int b = g->buildPage * 7 + slot;
             if (b >= BLD_TYPE_COUNT) break;
             int bx = 86 + (slot & 1) * 82;
             int by = 30 + (slot >> 1) * 30;
-            draw_btn(fb, DS_W, DS_H, bx, by, 78, 26, BLD_STATS[b].name, C16(40, 56, 78), C16(110, 145, 190));
+            draw_btn(fb, DS_W, DS_H, bx, by, 78, 26, BLD_STATS[b].name, C16(44, 66, 98), C16(120, 165, 222));
         }
-        draw_btn(fb, DS_W, DS_H, 86 + 82, 30 + 3 * 30, 78, 26, "MAS >", C16(55, 70, 98), C16(140, 180, 230));
+        draw_btn(fb, DS_W, DS_H, 86 + 82, 30 + 3 * 30, 78, 26,
+                 g->buildPage == 2 ? "< VOLV" : "MAS >",
+                 C16(58, 78, 114), C16(150, 195, 245));
     } else if (g->selectedBuilding >= 0 && g->buildings[g->selectedBuilding].active) {
         const Building *sb = &g->buildings[g->selectedBuilding];
         draw_text(fb, DS_W, DS_H, 86, 22, BLD_STATS[sb->type].name, C16(255, 230, 120));
@@ -752,126 +829,247 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     }
 
     if (g->paused) draw_pause_overlay(g, fb, DS_W, DS_H);
+    if (g->gameOver && !g->gameOnBottom) {
+        if (!g->spectateWorld) {
+            fill_rect(fb, DS_W, DS_H, 34, 66, 188, 84, C16(14, 20, 34));
+            draw_rect(fb, DS_W, DS_H, 34, 66, 188, 84, g->playerWon ? C16(255, 210, 60) : C16(245, 58, 58));
+            draw_text(fb, DS_W, DS_H, 56, 78, g->playerWon ? "!VICTORIA!" : "PERDISTE - CU DESTR.",
+                      g->playerWon ? C16(255, 232, 95) : C16(255, 118, 118));
+            draw_btn(fb, DS_W, DS_H, 42, 110, 82, 32, "VER MUNDO",
+                     g->gameOverSel == 0 ? C16(42, 112, 72) : C16(28, 44, 68),
+                     g->gameOverSel == 0 ? C16(125, 255, 165) : C16(95, 130, 180));
+            draw_btn(fb, DS_W, DS_H, 132, 110, 82, 32, "AL MENU",
+                     g->gameOverSel == 1 ? C16(118, 44, 48) : C16(28, 44, 68),
+                     g->gameOverSel == 1 ? C16(255, 155, 155) : C16(95, 130, 180));
+        } else {
+            draw_btn(fb, DS_W, DS_H, 2, 164, 252, 24, "MODO OBSERVAR - B/TOCAR: MENU",
+                     C16(32, 48, 74), C16(245, 200, 75));
+        }
+    }
 }
 
 static const char *MAP_NAMES[MAP_COUNT] = {
-    "LLANURA (LAGOS)",
-    "ISLAS Y COSTA",
-    "PASO MONTANA",
-    "TUNDRA NEVADA"
+    "LLANURA",
+    "ISLAS",
+    "PASO MONT.",
+    "TUNDRA",
+    "SEMILLA"
 };
 
+static const char *BIOME_NAMES[BIOME_COUNT] = {
+    "PRADERA",
+    "DESIERTO",
+    "NIEVE"
+};
+
+static const char *DIFF_NAMES[DIFF_COUNT] = {
+    "FACIL",
+    "NORMAL",
+    "DIFICIL",
+    "PACIFICO"
+};
+
+static void draw_royal_crest(u16 *fb, int cx, int cy, int pulse) {
+    u16 gold = pulse ? C16(255, 224, 90) : C16(235, 190, 62);
+    fill_rect(fb, DS_W, DS_H, cx - 22, cy - 22, 44, 44, C16(24, 38, 68));
+    draw_rect(fb, DS_W, DS_H, cx - 22, cy - 22, 44, 44, gold);
+    draw_rect(fb, DS_W, DS_H, cx - 20, cy - 20, 40, 40, C16(125, 42, 44));
+    fill_rect(fb, DS_W, DS_H, cx - 14, cy - 4, 28, 4, gold);
+    fill_rect(fb, DS_W, DS_H, cx - 2, cy - 16, 4, 30, C16(225, 236, 250));
+    fill_rect(fb, DS_W, DS_H, cx - 8, cy - 10, 16, 3, gold);
+    fill_rect(fb, DS_W, DS_H, cx - 6, cy + 4, 12, 10, C16(212, 168, 62));
+}
+
 void render_menu_top(const GameState *g, u16 *fb) {
-    fill_screen_fast(fb, DS_W, DS_H, C16(12, 18, 30));
-    fill_rect(fb, DS_W, DS_H, 4, 4, DS_W - 8, 20, C16(24, 34, 54));
-    draw_rect(fb, DS_W, DS_H, 4, 4, DS_W - 8, DS_H - 8, C16(215, 172, 74));
-    draw_rect(fb, DS_W, DS_H, 6, 6, DS_W - 12, DS_H - 12, C16(56, 78, 112));
-    draw_text(fb, DS_W, DS_H, 52, 10, "EMPIRES DS (3DS)", C16(255, 220, 95));
-    char hwbuf[44];
-    snprintf(hwbuf, sizeof(hwbuf), "%s SD:OK T:%d/23 M:%s",
-             g->isNew3ds ? "N3DS" : "O3DS",
-             textures_loaded_count(),
-             music_status_label());
-    draw_text(fb, DS_W, DS_H, 14, 26, hwbuf, C16(140, 220, 185));
+    fill_screen_fast(fb, DS_W, DS_H, C16(10, 16, 30));
+    draw_rect(fb, DS_W, DS_H, 4, 4, DS_W - 8, DS_H - 8, C16(238, 192, 68));
+    draw_rect(fb, DS_W, DS_H, 7, 7, DS_W - 14, DS_H - 14, C16(64, 96, 148));
+
+    if (g->screen == SCREEN_INTRO) {
+        int bar = (g->introTimer * 180) / 150;
+        if (bar > 180) bar = 180;
+        draw_royal_crest(fb, 128, 72, (g->frameCount >> 4) & 1);
+        draw_text(fb, DS_W, DS_H, 66, 110, "EMPIRES CHRONICLE", C16(255, 224, 96));
+        draw_text(fb, DS_W, DS_H, 70, 126, "EDICION NINTENDO 3DS", C16(150, 210, 255));
+        fill_rect(fb, DS_W, DS_H, 38, 152, 180, 8, C16(18, 26, 46));
+        draw_rect(fb, DS_W, DS_H, 38, 152, 180, 8, C16(215, 172, 74));
+        fill_rect(fb, DS_W, DS_H, 40, 154, bar, 4, C16(80, 225, 130));
+        return;
+    }
+
+    if (g->screen == SCREEN_TITLE) {
+        fill_rect(fb, DS_W, DS_H, 12, 12, DS_W - 24, 34, C16(24, 38, 68));
+        draw_rect(fb, DS_W, DS_H, 12, 12, DS_W - 24, 34, C16(238, 192, 68));
+        draw_text(fb, DS_W, DS_H, 78, 20, "EMPIRES 3DS", C16(255, 228, 105));
+        draw_text(fb, DS_W, DS_H, 62, 32, "EDICION DEFINITIVA", C16(145, 215, 255));
+        draw_royal_crest(fb, 128, 92, (g->frameCount >> 4) & 1);
+        if ((g->frameCount >> 4) & 1) {
+            draw_text(fb, DS_W, DS_H, 44, 136, "TOCA LA PANTALLA TACTIL", C16(255, 240, 140));
+        }
+        draw_text(fb, DS_W, DS_H, 64, 150, "O PULSA A / START", C16(175, 205, 235));
+        char info[42];
+        snprintf(info, sizeof(info), "%s SD:OK TEX:%d/%d",
+                 g->isNew3ds ? "N3DS" : "O3DS",
+                 textures_loaded_count(), TEX_SLOT_COUNT);
+        draw_text(fb, DS_W, DS_H, 46, 170, info, C16(135, 225, 180));
+        return;
+    }
+
+    fill_rect(fb, DS_W, DS_H, 8, 8, DS_W - 16, 20, C16(26, 42, 74));
+    draw_text(fb, DS_W, DS_H, 14, 14, "EMPIRES 3DS", C16(255, 224, 96));
+    char hwbuf[32];
+    snprintf(hwbuf, sizeof(hwbuf), "TEX:%d/%d %s",
+             textures_loaded_count(), TEX_SLOT_COUNT, music_status_label());
+    draw_text(fb, DS_W, DS_H, 100, 14, hwbuf, C16(140, 228, 185));
 
     if (g->lan.state != LAN_NONE) {
-        fill_rect(fb, DS_W, DS_H, 16, 46, 224, 114, C16(20, 30, 46));
-        draw_rect(fb, DS_W, DS_H, 16, 46, 224, 114, C16(80, 170, 235));
-        draw_text(fb, DS_W, DS_H, 24, 56,
-                  g->lan.isHost ? "SALA LAN CROSS-PLAY (HOST)" : "BUSCAR LAN (DS/3DS/VITA)",
-                  C16(255, 230, 110));
-        draw_text(fb, DS_W, DS_H, 24, 74, g->lan.statusText, C16(120, 240, 160));
+        fill_rect(fb, DS_W, DS_H, 16, 42, 224, 124, C16(18, 28, 48));
+        draw_rect(fb, DS_W, DS_H, 16, 42, 224, 124, C16(80, 180, 245));
+        draw_text(fb, DS_W, DS_H, 24, 52,
+                  g->lan.isHost ? "SALA WIFI CROSS-PLAY (HOST)" : "BUSCAR SALA (DS/3DS/VITA)",
+                  C16(255, 232, 110));
+        draw_text(fb, DS_W, DS_H, 24, 72, g->lan.statusText, C16(120, 245, 165));
         if (g->lan.myIpStr[0]) {
             char ipb[40];
             snprintf(ipb, sizeof(ipb), "RED: %s", g->lan.myIpStr);
-            draw_text(fb, DS_W, DS_H, 24, 92, ipb, C16(200, 220, 240));
+            draw_text(fb, DS_W, DS_H, 24, 92, ipb, C16(200, 225, 245));
         }
         if (g->lan.peerFound) {
             char pb[40];
             snprintf(pb, sizeof(pb), "RIVAL: %s (%s)", g->lan.peerIpStr, CIV_DEFS[g->lan.peerCiv % CIV_COUNT].name);
-            draw_text(fb, DS_W, DS_H, 24, 108, pb, C16(245, 200, 100));
+            draw_text(fb, DS_W, DS_H, 24, 110, pb, C16(250, 208, 105));
         }
-        draw_text(fb, DS_W, DS_H, 24, 134, "B: VOLVER AL MENU", C16(230, 120, 120));
+        draw_text(fb, DS_W, DS_H, 24, 138, "B: VOLVER  START/A: IR", C16(240, 160, 160));
         return;
     }
 
     const CivDef *c = &CIV_DEFS[g->menuCiv];
-    fill_rect(fb, DS_W, DS_H, 14, 38, 228, 44, C16(22, 32, 50));
-    draw_rect(fb, DS_W, DS_H, 14, 38, 228, 44, C16(82, 132, 198));
-    draw_text(fb, DS_W, DS_H, 20, 42, "CIV (< / >):", C16(160, 185, 210));
-    draw_text(fb, DS_W, DS_H, 98, 42, c->name, C16(255, 235, 130));
-    draw_text(fb, DS_W, DS_H, 20, 54, "BONO:", C16(160, 185, 210));
-    draw_text(fb, DS_W, DS_H, 56, 54, c->bonusShort, C16(120, 240, 150));
-    draw_text(fb, DS_W, DS_H, 20, 66, "UNICA:", C16(160, 185, 210));
-    draw_text(fb, DS_W, DS_H, 62, 66, c->uniqueName, C16(225, 150, 245));
+    fill_rect(fb, DS_W, DS_H, 12, 34, 232, 54, C16(20, 32, 54));
+    draw_rect(fb, DS_W, DS_H, 12, 34, 232, 54, C16(95, 152, 225));
+    draw_text(fb, DS_W, DS_H, 18, 39, "PAIS:", C16(160, 192, 220));
+    draw_text(fb, DS_W, DS_H, 54, 39, c->name, C16(255, 236, 130));
+    draw_text(fb, DS_W, DS_H, 18, 52, "BONO:", C16(160, 192, 220));
+    draw_text(fb, DS_W, DS_H, 54, 52, c->bonusShort, C16(120, 245, 155));
+    draw_text(fb, DS_W, DS_H, 18, 65, "UNICA:", C16(160, 192, 220));
+    draw_text(fb, DS_W, DS_H, 60, 65, c->uniqueName, C16(235, 155, 255));
+    char aiLine[40];
+    snprintf(aiLine, sizeof(aiLine), "IA1:%-8.8s IA2:%-8.8s",
+             CIV_DEFS[g->aiCiv[1] % CIV_COUNT].name, CIV_DEFS[g->aiCiv[2] % CIV_COUNT].name);
+    draw_text(fb, DS_W, DS_H, 18, 76, aiLine, C16(180, 205, 235));
 
-    fill_rect(fb, DS_W, DS_H, 14, 86, 228, 17, C16(24, 42, 60));
-    draw_rect(fb, DS_W, DS_H, 14, 86, 228, 17, C16(95, 175, 225));
-    draw_text(fb, DS_W, DS_H, 20, 91, "MAPA (Y):", C16(145, 215, 255));
-    draw_text(fb, DS_W, DS_H, 80, 91, MAP_NAMES[g->menuMap % MAP_COUNT],
-              g->menuMap == MAP_SNOW ? C16(235, 245, 255) : C16(255, 235, 125));
-
-    const char *modeNames[MENU_OPT_COUNT] = {
-        "LIBRE (0 RIVALES)",
-        "ESCARAMUZA: 1 RIVAL IA",
-        "ESCARAMUZA: 2 RIVALES IA",
-        g->hasSaveFile ? "CARGAR PARTIDA (SD OK)" : "CARGAR PARTIDA (SD VACIA)",
-        "ONLINE LAN: CREAR SALA",
-        "ONLINE LAN: UNIRSE A SALA"
-    };
-
-    fill_rect(fb, DS_W, DS_H, 14, 107, 228, 56, C16(20, 30, 46));
-    draw_rect(fb, DS_W, DS_H, 14, 107, 228, 56, C16(200, 165, 70));
-    draw_text(fb, DS_W, DS_H, 20, 111, "^/v MODO (DS/3DS/VITA):", C16(165, 185, 210));
-
-    int winStart = (int)g->menuOption - 1;
-    if (winStart < 0) winStart = 0;
-    if (winStart > MENU_OPT_COUNT - 3) winStart = MENU_OPT_COUNT - 3;
-    for (int row = 0; row < 3; row++) {
-        int idx = winStart + row;
-        int ry = 122 + row * 13;
-        uint8_t isSel = (idx == (int)g->menuOption);
-        if (isSel) fill_rect(fb, DS_W, DS_H, 18, ry - 1, 220, 12, C16(40, 68, 108));
-        char line[38];
-        snprintf(line, sizeof(line), "%c %s", isSel ? '>' : ' ', modeNames[idx]);
-        draw_text(fb, DS_W, DS_H, 20, ry + 1, line, isSel ? C16(255, 235, 115) : C16(180, 195, 215));
-    }
-
-    if (g->statusTimer > 0 && g->statusMsg[0]) {
-        draw_text(fb, DS_W, DS_H, 20, 170, g->statusMsg, C16(255, 235, 120));
+    fill_rect(fb, DS_W, DS_H, 12, 92, 232, 46, C16(22, 38, 60));
+    draw_rect(fb, DS_W, DS_H, 12, 92, 232, 46, C16(215, 172, 74));
+    char mapLine[40];
+    if (g->menuMap == MAP_SEED) {
+        snprintf(mapLine, sizeof(mapLine), "MAPA: SEMILLA (%s)", BIOME_NAMES[g->menuBiome % BIOME_COUNT]);
     } else {
-        draw_text(fb, DS_W, DS_H, 18, 170, "Y:MAPA  X:PANTALLA  A:JUGAR", C16(180, 210, 235));
+        snprintf(mapLine, sizeof(mapLine), "MAPA: %s", MAP_NAMES[g->menuMap % MAP_COUNT]);
+    }
+    draw_text(fb, DS_W, DS_H, 18, 97, mapLine, C16(255, 232, 125));
+    char cfgLine[40];
+    snprintf(cfgLine, sizeof(cfgLine), "RIVALES:%d  %s", g->rivalCount, DIFF_NAMES[g->difficulty % DIFF_COUNT]);
+    draw_text(fb, DS_W, DS_H, 18, 110, cfgLine, C16(140, 235, 175));
+    char netLine[40];
+    snprintf(netLine, sizeof(netLine), "ONLINE WIFI:%s %s",
+             g->onlineEnabled ? "SI" : "NO",
+             g->onlineEnabled ? (g->onlineHostMode ? "HOST" : "UNIRSE") : "LOCAL");
+    draw_text(fb, DS_W, DS_H, 18, 123, netLine, C16(145, 215, 255));
+
+    fill_rect(fb, DS_W, DS_H, 12, 144, 232, 34, C16(18, 28, 46));
+    draw_rect(fb, DS_W, DS_H, 12, 144, 232, 34, C16(64, 96, 142));
+    if (g->statusTimer > 0 && g->statusMsg[0]) {
+        draw_text(fb, DS_W, DS_H, 18, 157, g->statusMsg, C16(255, 236, 120));
+    } else {
+        draw_text(fb, DS_W, DS_H, 18, 150, "TOCA UNA PESTANA O USA PAD", C16(205, 220, 240));
+        draw_text(fb, DS_W, DS_H, 18, 163, "X:PANTALLA  START:EMPEZAR", C16(145, 220, 255));
     }
 }
 
 void render_menu_bottom(const GameState *g, u16 *fb) {
-    fill_screen_fast(fb, DS_W, DS_H, C16(16, 24, 38));
-    draw_rect(fb, DS_W, DS_H, 4, 4, DS_W - 8, DS_H - 8, C16(64, 88, 126));
+    fill_screen_fast(fb, DS_W, DS_H, C16(14, 22, 38));
+    draw_rect(fb, DS_W, DS_H, 4, 4, DS_W - 8, DS_H - 8, C16(225, 180, 68));
 
-    fill_rect(fb, DS_W, DS_H, 10, 10, DS_W - 20, 90, C16(22, 32, 48));
-    draw_rect(fb, DS_W, DS_H, 10, 10, DS_W - 20, 90, C16(95, 130, 180));
-    draw_text(fb, DS_W, DS_H, 16, 14, "SD: /EMPDS/TEXTURES/ Y /MUSIC/", C16(250, 215, 95));
-    draw_text(fb, DS_W, DS_H, 16, 27, "- CROSS-PLAY LAN: DS/3DS/VITA", C16(145, 235, 255));
-    draw_text(fb, DS_W, DS_H, 16, 39, "- A.MP3 ATAQUE / Y.MP3 ORDENES", C16(255, 165, 145));
-    draw_text(fb, DS_W, DS_H, 16, 51, "- TOCA MINIMAPA O CIRCLE PAD", C16(140, 235, 165));
-    draw_text(fb, DS_W, DS_H, 16, 63, "- X: PANTALLA  START: PAUSA/SD", C16(215, 225, 240));
-    draw_text(fb, DS_W, DS_H, 16, 75, "- CABALLO INICIAL = CABALLERO", C16(245, 210, 130));
-    draw_text(fb, DS_W, DS_H, 16, 87, "- SIN BOTONES L NI R", C16(130, 235, 145));
+    if (g->screen == SCREEN_INTRO) {
+        draw_text(fb, DS_W, DS_H, 84, 90, "CARGANDO...", C16(220, 230, 248));
+        return;
+    }
 
-    draw_btn(fb, DS_W, DS_H, 12, 106, 34, 20, "<", C16(40, 58, 86), C16(120, 165, 220));
-    fill_rect(fb, DS_W, DS_H, 50, 106, 156, 20, C16(22, 34, 52));
-    draw_rect(fb, DS_W, DS_H, 50, 106, 156, 20, C16(80, 115, 165));
-    draw_text(fb, DS_W, DS_H, 56, 112, CIV_DEFS[g->menuCiv].name, C16(255, 235, 130));
-    draw_btn(fb, DS_W, DS_H, 210, 106, 34, 20, ">", C16(40, 58, 86), C16(120, 165, 220));
+    if (g->screen == SCREEN_TITLE) {
+        fill_rect(fb, DS_W, DS_H, 16, 20, 224, 152, C16(20, 32, 54));
+        draw_rect(fb, DS_W, DS_H, 16, 20, 224, 152, C16(88, 132, 198));
+        draw_royal_crest(fb, 128, 66, (g->frameCount >> 4) & 1);
+        draw_btn(fb, DS_W, DS_H, 28, 114, 200, 40, "  TOCA PARA EMPEZAR",
+                 C16(36, 124, 68), C16(255, 218, 86));
+        return;
+    }
 
-    draw_btn(fb, DS_W, DS_H, 12, 130, 34, 20, "<", C16(34, 66, 86), C16(110, 195, 235));
-    fill_rect(fb, DS_W, DS_H, 50, 130, 156, 20, C16(20, 38, 56));
-    draw_rect(fb, DS_W, DS_H, 50, 130, 156, 20, C16(95, 175, 225));
-    draw_text(fb, DS_W, DS_H, 56, 136, MAP_NAMES[g->menuMap % MAP_COUNT], C16(225, 242, 255));
-    draw_btn(fb, DS_W, DS_H, 210, 130, 34, 20, ">", C16(34, 66, 86), C16(110, 195, 235));
+    if (g->lan.state != LAN_NONE) {
+        fill_rect(fb, DS_W, DS_H, 14, 22, 228, 110, C16(20, 32, 54));
+        draw_rect(fb, DS_W, DS_H, 14, 22, 228, 110, C16(85, 168, 235));
+        draw_text(fb, DS_W, DS_H, 24, 34, "CONEXION WIFI UDP 47777", C16(255, 226, 98));
+        draw_text(fb, DS_W, DS_H, 24, 56, g->lan.statusText, C16(130, 245, 165));
+        if (g->lan.peerFound) {
+            draw_text(fb, DS_W, DS_H, 24, 80, "RIVAL LISTO PARA JUGAR!", C16(255, 235, 130));
+        } else {
+            draw_text(fb, DS_W, DS_H, 24, 80, "BUSCANDO JUGADOR CERCANO...", C16(180, 205, 230));
+        }
+        draw_btn(fb, DS_W, DS_H, 14, 148, 104, 30, "VOLVER (B)", C16(118, 42, 46), C16(235, 120, 120));
+        draw_btn(fb, DS_W, DS_H, 134, 148, 108, 30,
+                 g->lan.peerFound ? (g->lan.isHost ? "EMPEZAR!" : "UNIRSE!") : "ESPERANDO",
+                 g->lan.peerFound ? C16(36, 124, 68) : C16(38, 52, 78),
+                 g->lan.peerFound ? C16(120, 250, 155) : C16(110, 135, 175));
+        return;
+    }
 
-    draw_btn(fb, DS_W, DS_H, 12, 156, 100, 28, g->gameOnBottom ? "PANT:ABAJO" : "PANT:ARRIBA",
-             C16(36, 62, 102), C16(105, 175, 245));
-    draw_btn(fb, DS_W, DS_H, 120, 156, 124, 28, "  INICIAR!",
-             C16(34, 112, 64), C16(105, 240, 145));
+    const char *tabNames[MENU_TAB_COUNT] = {"MAPA", "JUEGO", "PAIS", "ONLINE", "START"};
+    for (int i = 0; i < MENU_TAB_COUNT; i++) {
+        int y0 = 10 + i * 35;
+        uint8_t active = (g->menuTab == i);
+        u16 bg = (i == MENU_TAB_START) ? C16(36, 126, 68) : (active ? C16(48, 86, 146) : C16(24, 36, 58));
+        u16 brd = (i == MENU_TAB_START) ? C16(125, 255, 160) : (active ? C16(255, 215, 86) : C16(78, 108, 152));
+        draw_btn(fb, DS_W, DS_H, 8, y0, 76, 31, tabNames[i], bg, brd);
+    }
+
+    fill_rect(fb, DS_W, DS_H, 92, 8, 156, 176, C16(18, 28, 48));
+    draw_rect(fb, DS_W, DS_H, 92, 8, 156, 176, C16(82, 118, 172));
+    fill_rect(fb, DS_W, DS_H, 92, 8, 156, 20, C16(32, 52, 88));
+    draw_text(fb, DS_W, DS_H, 100, 14, tabNames[g->menuTab % MENU_TAB_COUNT], C16(255, 224, 96));
+
+    char rowLbl[3][32];
+    rowLbl[0][0] = rowLbl[1][0] = rowLbl[2][0] = '\0';
+    if (g->menuTab == MENU_TAB_MAPA) {
+        snprintf(rowLbl[0], sizeof(rowLbl[0]), "< %s >", MAP_NAMES[g->menuMap % MAP_COUNT]);
+        if (g->menuMap == MAP_SEED) {
+            snprintf(rowLbl[1], sizeof(rowLbl[1]), "SEM:%04X %s", (unsigned)(g->mapSeed & 0xFFFFu), BIOME_NAMES[g->menuBiome % BIOME_COUNT]);
+        } else {
+            snprintf(rowLbl[1], sizeof(rowLbl[1]), "BIOMA: %s", g->menuMap == MAP_SNOW ? "NIEVE" : "PRADERA");
+        }
+        snprintf(rowLbl[2], sizeof(rowLbl[2]), "EMPEZAR PARTIDA!");
+    } else if (g->menuTab == MENU_TAB_JUEGO) {
+        snprintf(rowLbl[0], sizeof(rowLbl[0]), "< RIVALES: %d >", g->rivalCount);
+        snprintf(rowLbl[1], sizeof(rowLbl[1]), "< %s >", DIFF_NAMES[g->difficulty % DIFF_COUNT]);
+        snprintf(rowLbl[2], sizeof(rowLbl[2]), "%s", g->hasSaveFile ? "CARGAR SD (OK)" : "SD SIN PARTIDA");
+    } else if (g->menuTab == MENU_TAB_PAIS) {
+        snprintf(rowLbl[0], sizeof(rowLbl[0]), "< TU:%s >", CIV_DEFS[g->menuCiv % CIV_COUNT].name);
+        snprintf(rowLbl[1], sizeof(rowLbl[1]), "< IA1:%s >", CIV_DEFS[g->aiCiv[1] % CIV_COUNT].name);
+        snprintf(rowLbl[2], sizeof(rowLbl[2]), "< IA2:%s >", CIV_DEFS[g->aiCiv[2] % CIV_COUNT].name);
+    } else {
+        snprintf(rowLbl[0], sizeof(rowLbl[0]), "ONLINE WIFI: %s", g->onlineEnabled ? "SI" : "NO");
+        snprintf(rowLbl[1], sizeof(rowLbl[1]), "ROL: %s", g->onlineHostMode ? "HOST" : "UNIRSE");
+        snprintf(rowLbl[2], sizeof(rowLbl[2]), "CONECTAR SALA!");
+    }
+
+    for (int r = 0; r < 3; r++) {
+        int ry = 34 + r * 40;
+        uint8_t sel = (g->menuRow == r + 1);
+        draw_btn(fb, DS_W, DS_H, 94, ry, 152, 32, rowLbl[r],
+                 sel ? C16(46, 82, 134) : C16(26, 40, 66),
+                 sel ? C16(255, 215, 86) : C16(78, 110, 158));
+    }
+
+    if (g->menuTab == MENU_TAB_JUEGO) {
+        draw_btn(fb, DS_W, DS_H, 94, 152, 152, 26,
+                 g->gameOnBottom ? "PANTALLA: ABAJO" : "PANTALLA: ARRIBA",
+                 C16(34, 62, 102), C16(110, 182, 248));
+    }
 }
