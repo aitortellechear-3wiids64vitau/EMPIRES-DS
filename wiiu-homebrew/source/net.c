@@ -185,7 +185,8 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
         BOOL connected = FALSE;
         ACIsApplicationConnected(&connected);
         uint32_t myIp = 0;
-        if (!connected || ACGetAssignedAddress(&myIp) != 0 || myIp == 0) {
+        ACGetAssignedAddress(&myIp);
+        if (!connected || myIp == 0) {
             lan->timer++;
             if (lan->timer > 180) {
                 lan->state = LAN_ERROR;
