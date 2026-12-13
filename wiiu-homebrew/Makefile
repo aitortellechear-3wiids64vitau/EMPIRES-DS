@@ -19,7 +19,7 @@ ARCH	:= -mcpu=750 -meabi -mhard-float
 CFLAGS	:= -g -O2 -Wall $(MACHDEP) $(INCLUDE) -DWIIU
 CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS	:= -g $(ARCH)
-LDFLAGS	:= -g -Wl,-Map,$(notdir $*.map)
+LDFLAGS	:= -g $(MACHDEP) $(RPXSPECS) -Wl,-Map,$(notdir $*.map)
 
 LIBDIRS	:= $(WUT_ROOT) $(DEVKITPRO)/portlibs/wiiu $(DEVKITPRO)/portlibs/ppc
 LIBS	:=
@@ -34,6 +34,7 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 # Match devkitPro's makefile pattern: link through the compiler driver.
 export LD := $(CC)
 
+export LD		:= $(CC)
 export OUTPUT	:= $(CURDIR)/$(TARGET)
 export TOPDIR	:= $(CURDIR)
 export VPATH	:= $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
