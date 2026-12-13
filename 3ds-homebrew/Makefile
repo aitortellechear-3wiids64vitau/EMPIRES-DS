@@ -33,7 +33,7 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations -mfloat-abi=hard -mtp=soft \
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 ASFLAGS		:= -g $(ARCH) -mtune=mpcore -mtp=soft
-LDFLAGS		=	-specs=3dsx.specs -g -Wl,-Map,$(notdir $*.map)
+LDFLAGS		:=	-specs 3dsx.specs -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp -g -Wl,-Map,$(notdir $*.map)
 
 LIBDIRS	:= $(CTRULIB) $(PORTLIBS)
 
@@ -51,6 +51,7 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 # Match the official devkitPro template: link through the compiler driver.
 export LD := $(CC)
 
+export LD		:=	$(CC)
 export OUTPUT	:=	$(CURDIR)/$(TARGET)
 export TOPDIR	:=	$(CURDIR)
 
