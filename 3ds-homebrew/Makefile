@@ -33,7 +33,7 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations -mfloat-abi=hard -mtp=soft \
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 ASFLAGS		:= -g $(ARCH) -mtune=mpcore -mtp=soft
-LDFLAGS		=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+LDFLAGS		=	-specs=3dsx.specs -g -Wl,-Map,$(notdir $*.map)
 
 LIBDIRS	:= $(CTRULIB) $(PORTLIBS)
 
