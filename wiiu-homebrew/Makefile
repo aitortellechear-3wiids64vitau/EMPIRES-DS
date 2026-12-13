@@ -19,7 +19,7 @@ ARCH	:= -mcpu=750 -meabi -mhard-float
 CFLAGS	:= -g -O2 -Wall $(MACHDEP) $(INCLUDE) -DWIIU
 CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS	:= -g $(ARCH)
-LDFLAGS	:= -g $(ARCH) $(MACHDEP) -Wl,-Map,$(notdir $*.map)
+LDFLAGS	:= -g -Wl,-Map,$(notdir $*.map)
 
 LIBDIRS	:= $(WUT_ROOT) $(DEVKITPRO)/portlibs/wiiu $(DEVKITPRO)/portlibs/ppc
 LIBS	:=
