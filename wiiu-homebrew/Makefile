@@ -5,6 +5,8 @@ $(error "Please set DEVKITPPC in your environment. export DEVKITPPC=<path to>dev
 endif
 
 TOPDIR ?= $(CURDIR)
+# Use the GCC driver for linking so -Wl options are handled correctly.
+LD := $(DEVKITPPC)/bin/powerpc-eabi-gcc
 include $(DEVKITPRO)/wut/share/wut_rules
 
 TARGET		:= empires-wiiu
