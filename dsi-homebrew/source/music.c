@@ -66,7 +66,7 @@ static MusicMode gMusicMode = MUSIC_MODE_MENU;
 static uint32_t gTrackDecodedSamples = 0;
 static uint32_t gMatchClockSamples = 0;
 static uint32_t gWaitSamples = 0;
-static uint8_t gForceTrack3 = 0;
+static uint8_t gForceTrack4 = 0;
 static uint8_t gClockSub = 0;
 
 static SfxSample gSfx[SFX_COUNT];
@@ -419,7 +419,7 @@ static void open_active_track(void) {
             gMusicMode = MUSIC_MODE_GAME;
             uint32_t target30 = MUSIC_STREAM_RATE * 30u;
             gWaitSamples = (gMatchClockSamples < target30) ? (target30 - gMatchClockSamples) : 0u;
-            gForceTrack3 = 1;
+            gForceTrack4 = 1;
             if (gWaitSamples > 0) return;
             open_active_track();
             return;
@@ -431,10 +431,10 @@ static void open_active_track(void) {
         if (gTrackCount == 0) return;
 
         int pick = -1;
-        if (gForceTrack3) {
-            gForceTrack3 = 0;
-            if (gTrackExists[6]) pick = 6;       // 3.mp3
-            else if (gTrackExists[2]) pick = 2;  // 3.wav
+        if (gForceTrack4) {
+            gForceTrack4 = 0;
+            if (gTrackExists[7]) pick = 7;       // 4.mp3
+            else if (gTrackExists[3]) pick = 3;  // 4.wav
         }
         if (pick < 0) {
             gMusicRng = gMusicRng * 1664525u + 1013904223u;
@@ -685,7 +685,7 @@ static void pump_decoder(int maxSteps) {
             gMusicMode = MUSIC_MODE_GAME;
             uint32_t target30 = MUSIC_STREAM_RATE * 30u;
             gWaitSamples = (gMatchClockSamples < target30) ? (target30 - gMatchClockSamples) : 0u;
-            gForceTrack3 = 1;
+            gForceTrack4 = 1;
             if (gWaitSamples == 0 && gTrackCount > 0 && gAudioFailCount < 6) {
                 open_active_track();
             }
@@ -763,7 +763,7 @@ void music_init(uint32_t seed) {
     gSoundCh = -1;
     gWaitSamples = 0;
     gMatchClockSamples = 0;
-    gForceTrack3 = 0;
+    gForceTrack4 = 0;
     gClockSub = 0;
     memset(gTrackExists, 0, sizeof(gTrackExists));
     memset(gSfx, 0, sizeof(gSfx));
@@ -987,14 +987,14 @@ void music_set_mode(MusicMode mode) {
     gWaitSamples = 0;
     if (mode == MUSIC_MODE_START || mode == MUSIC_MODE_GAME) {
         gMatchClockSamples = 0;
-        gForceTrack3 = 1;
+        gForceTrack4 = 1;
         if (mode == MUSIC_MODE_GAME) {
             close_current_track();
             gWaitSamples = MUSIC_STREAM_RATE * 30u;
             return;
         }
     } else {
-        gForceTrack3 = 0;
+        gForceTrack4 = 0;
     }
 
     open_active_track();
@@ -1015,7 +1015,7 @@ void music_next_random(void) {
     if (gMusicMode == MUSIC_MODE_MENU && !gHasMenuTrack) return;
     if (gMusicMode == MUSIC_MODE_GAME && gTrackCount == 0) return;
     gWaitSamples = 0;
-    gForceTrack3 = 0;
+    gForceTrack4 = 0;
     gAudioFailCount = 0;
     open_active_track();
     if (gCurKind != TRACK_NONE) {
