@@ -74,7 +74,6 @@ static void present_frame(const u32 *softFb) {
 }
 
 static u32 map_vita_buttons(const SceCtrlData *pad) {
-    // Strictly NO L or R triggers mapped!
     u32 m = 0;
     if (pad->buttons & SCE_CTRL_CROSS)    m |= KEY_A;
     if (pad->buttons & SCE_CTRL_CIRCLE)   m |= KEY_B;
@@ -86,6 +85,8 @@ static u32 map_vita_buttons(const SceCtrlData *pad) {
     if (pad->buttons & SCE_CTRL_DOWN)     m |= KEY_DDOWN;
     if (pad->buttons & SCE_CTRL_LEFT)     m |= KEY_DLEFT;
     if (pad->buttons & SCE_CTRL_RIGHT)    m |= KEY_DRIGHT;
+    if (pad->buttons & SCE_CTRL_LTRIGGER) m |= KEY_L;
+    if (pad->buttons & SCE_CTRL_RTRIGGER) m |= KEY_R;
     return m;
 }
 

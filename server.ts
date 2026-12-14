@@ -55,13 +55,17 @@ function broadcastRoom(room: LanRoom, payload: unknown, excludeWs?: WebSocket) {
 async function startServer() {
   const app = express();
   const portArgIdx = process.argv.indexOf('--port');
-  const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+  const eqPortArg = process.argv.find((a) => a.startsWith('--port='));
+  const cliPort =
+    portArgIdx !== -1
+      ? Number(process.argv[portArgIdx + 1])
+      : eqPortArg
+        ? Number(eqPortArg.slice('--port='.length))
+        : NaN;
   const PORT =
     Number.isFinite(cliPort) && cliPort > 0
       ? cliPort
-      : process.env.NODE_ENV === 'production'
-        ? Number(process.env.PORT) || 3000
-        : 3000;
+      : Number(process.env.PORT) || 3000;
 
   app.use(express.json());
 
@@ -224,12 +228,18 @@ async function startServer() {
     });
   });
 
+  let viteServer: { close: () => Promise<void> } | null = null;
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        watch: null,
+      },
       appType: 'spa',
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
@@ -242,6 +252,20 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Empires DS Server running on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = () => {
+    wss.close();
+    server.close(() => {
+      if (viteServer) {
+        viteServer.close().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+    setTimeout(() => process.exit(0), 1500).unref();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 startServer();

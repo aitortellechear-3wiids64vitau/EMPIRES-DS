@@ -138,8 +138,28 @@ typedef enum {
     USTATE_GATHER,
     USTATE_RETURN,
     USTATE_BUILD,
-    USTATE_ATTACK
+    USTATE_ATTACK,
+    USTATE_GARRISON
 } UnitState;
+
+typedef enum {
+    STANCE_AGGRESSIVE = 0,
+    STANCE_CHILL = 1
+} MilStance;
+
+typedef enum {
+    ECO_MANUAL = 0,
+    ECO_BALANCED,
+    ECO_WOOD_GOLD,
+    ECO_FOOD_WOOD,
+    ECO_FOOD_GOLD,
+    ECO_STONE_GOLD,
+    ECO_NAVAL,
+    ECO_FOOD_ONLY,
+    ECO_WOOD_ONLY,
+    ECO_BUILD,
+    ECO_COUNT
+} EcoPreset;
 
 typedef struct {
     const char *name;
@@ -205,6 +225,7 @@ typedef struct {
     uint8_t type;
     uint8_t built;
     uint8_t selected;
+    uint8_t garrisonCount;
     int16_t tx;
     int16_t ty;
     int16_t hp;
@@ -278,6 +299,15 @@ typedef struct GameState {
     uint8_t selectHeldUsed;
     uint8_t pauseSel;
     uint8_t hasSaveFile;
+    uint8_t stateInited;
+    uint8_t yMenuOpen;
+    uint8_t yMenuSel;
+    uint8_t controlsOpen;
+    uint8_t autoExplore;
+    uint8_t autoFarms;
+    uint8_t ecoPreset;
+    uint8_t milStance;
+    uint8_t zoomLevel;
     uint16_t attackSfxCd;
     int32_t lastAFrame;
 

@@ -1,7 +1,12 @@
 #include "png_loader.h"
+#include <dirent.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define TEX_SRC_MAX 512
+#define PNG_MAX_FILE_SIZE (1024u * 1024u)
 
 static const char *TEX_FILENAMES[TEX_SLOT_COUNT] = {
     "cu.png",
@@ -234,6 +239,10 @@ static uint32_t read_be32(const uint8_t *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
+static uint16_t read_be16(const uint8_t *p) {
+    return ((uint16_t)p[0] << 8) | (uint16_t)p[1];
+}
+
 static uint8_t paeth_pred(uint8_t a, uint8_t b, uint8_t c) {
     int p = (int)a + (int)b - (int)c;
     int pa = p > (int)a ? p - (int)a : (int)a - p;
@@ -244,6 +253,101 @@ static uint8_t paeth_pred(uint8_t a, uint8_t b, uint8_t c) {
     return c;
 }
 
+static void unfilter_rows(const uint8_t *rawPass, uint8_t *unfiltered, uint32_t ph, size_t rowBytes, size_t bppBytes) {
+    for (uint32_t y = 0; y < ph; y++) {
+        const uint8_t *srcRow = rawPass + y * (rowBytes + 1);
+        uint8_t filter = srcRow[0];
+        const uint8_t *inPx = srcRow + 1;
+        uint8_t *outPx = unfiltered + y * rowBytes;
+        const uint8_t *prevRow = (y > 0) ? (unfiltered + (y - 1) * rowBytes) : NULL;
+
+        for (size_t i = 0; i < rowBytes; i++) {
+            uint8_t x = inPx[i];
+            uint8_t a = (i >= bppBytes) ? outPx[i - bppBytes] : 0;
+            uint8_t b = prevRow ? prevRow[i] : 0;
+            uint8_t c = (prevRow && i >= bppBytes) ? prevRow[i - bppBytes] : 0;
+            if (filter == 0) outPx[i] = x;
+            else if (filter == 1) outPx[i] = (uint8_t)(x + a);
+            else if (filter == 2) outPx[i] = (uint8_t)(x + b);
+            else if (filter == 3) outPx[i] = (uint8_t)(x + ((a + b) >> 1));
+            else outPx[i] = (uint8_t)(x + paeth_pred(a, b, c));
+        }
+    }
+}
+
+static void decode_row_rgba(const uint8_t *row, uint32_t pw, uint8_t bitDepth, uint8_t colorType,
+                            const uint8_t palette[256][3], const uint8_t palAlpha[256],
+                            uint8_t hasTrnsKey, const uint16_t trnsRgb[3],
+                            uint8_t *dstRgba, uint32_t xStart, uint32_t xStep) {
+    for (uint32_t x = 0; x < pw; x++) {
+        uint8_t r = 0, g = 0, b = 0, a = 255;
+        if (colorType == 0) {
+            if (bitDepth == 16) {
+                uint16_t v = read_be16(row + x * 2);
+                r = g = b = (uint8_t)(v >> 8);
+                if (hasTrnsKey && v == trnsRgb[0]) a = 0;
+            } else if (bitDepth == 8) {
+                uint8_t v = row[x];
+                r = g = b = v;
+                if (hasTrnsKey && v == trnsRgb[0]) a = 0;
+            } else {
+                uint32_t bitIdx = x * bitDepth;
+                uint8_t shift = (uint8_t)(8 - bitDepth - (bitIdx & 7u));
+                uint8_t rawV = (uint8_t)((row[bitIdx >> 3] >> shift) & ((1u << bitDepth) - 1u));
+                uint8_t maxV = (uint8_t)((1u << bitDepth) - 1u);
+                r = g = b = (uint8_t)(((uint32_t)rawV * 255u) / maxV);
+                if (hasTrnsKey && rawV == trnsRgb[0]) a = 0;
+            }
+        } else if (colorType == 2) {
+            if (bitDepth == 16) {
+                uint16_t r16 = read_be16(row + x * 6 + 0);
+                uint16_t g16 = read_be16(row + x * 6 + 2);
+                uint16_t b16 = read_be16(row + x * 6 + 4);
+                r = (uint8_t)(r16 >> 8); g = (uint8_t)(g16 >> 8); b = (uint8_t)(b16 >> 8);
+                if (hasTrnsKey && r16 == trnsRgb[0] && g16 == trnsRgb[1] && b16 == trnsRgb[2]) a = 0;
+            } else {
+                r = row[x * 3 + 0]; g = row[x * 3 + 1]; b = row[x * 3 + 2];
+                if (hasTrnsKey && r == trnsRgb[0] && g == trnsRgb[1] && b == trnsRgb[2]) a = 0;
+            }
+        } else if (colorType == 3) {
+            uint8_t idx;
+            if (bitDepth == 8) {
+                idx = row[x];
+            } else {
+                uint32_t bitIdx = x * bitDepth;
+                uint8_t shift = (uint8_t)(8 - bitDepth - (bitIdx & 7u));
+                idx = (uint8_t)((row[bitIdx >> 3] >> shift) & ((1u << bitDepth) - 1u));
+            }
+            r = palette[idx][0]; g = palette[idx][1]; b = palette[idx][2];
+            a = palAlpha[idx];
+        } else if (colorType == 4) {
+            if (bitDepth == 16) {
+                r = g = b = (uint8_t)(read_be16(row + x * 4 + 0) >> 8);
+                a = (uint8_t)(read_be16(row + x * 4 + 2) >> 8);
+            } else {
+                r = g = b = row[x * 2 + 0];
+                a = row[x * 2 + 1];
+            }
+        } else if (colorType == 6) {
+            if (bitDepth == 16) {
+                r = (uint8_t)(read_be16(row + x * 8 + 0) >> 8);
+                g = (uint8_t)(read_be16(row + x * 8 + 2) >> 8);
+                b = (uint8_t)(read_be16(row + x * 8 + 4) >> 8);
+                a = (uint8_t)(read_be16(row + x * 8 + 6) >> 8);
+            } else {
+                r = row[x * 4 + 0]; g = row[x * 4 + 1]; b = row[x * 4 + 2]; a = row[x * 4 + 3];
+            }
+        }
+
+        uint32_t dx = xStart + x * xStep;
+        uint8_t *dst = dstRgba + dx * 4;
+        dst[0] = r;
+        dst[1] = g;
+        dst[2] = b;
+        dst[3] = a;
+    }
+}
+
 static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
     static const uint8_t sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
     if (size < 33 || memcmp(data, sig, 8) != 0) return 0;
@@ -252,6 +356,8 @@ static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
     uint8_t bitDepth = 0, colorType = 0, interlace = 0;
     uint8_t palette[256][3];
     uint8_t palAlpha[256];
+    uint8_t hasTrnsKey = 0;
+    uint16_t trnsRgb[3] = {0, 0, 0};
     memset(palette, 0, sizeof(palette));
     memset(palAlpha, 255, sizeof(palAlpha));
 
@@ -271,8 +377,9 @@ static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
             bitDepth = cdata[8];
             colorType = cdata[9];
             interlace = cdata[12];
-            if (w == 0 || h == 0 || w > TEX_MAX_DIM || h > TEX_MAX_DIM) goto fail;
-            if (bitDepth != 8 || interlace != 0) goto fail;
+            if (w == 0 || h == 0 || w > TEX_SRC_MAX || h > TEX_SRC_MAX) goto fail;
+            if (bitDepth != 1 && bitDepth != 2 && bitDepth != 4 && bitDepth != 8 && bitDepth != 16) goto fail;
+            if (interlace > 1) goto fail;
         } else if (memcmp(ctype, "PLTE", 4) == 0) {
             uint32_t entries = clen / 3;
             if (entries > 256) entries = 256;
@@ -281,10 +388,18 @@ static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
                 palette[i][1] = cdata[i * 3 + 1];
                 palette[i][2] = cdata[i * 3 + 2];
             }
-        } else if (memcmp(ctype, "tRNS", 4) == 0 && colorType == 3) {
-            uint32_t entries = clen > 256 ? 256 : clen;
-            for (uint32_t i = 0; i < entries; i++) {
-                palAlpha[i] = cdata[i];
+        } else if (memcmp(ctype, "tRNS", 4) == 0) {
+            if (colorType == 3) {
+                uint32_t entries = clen > 256 ? 256 : clen;
+                for (uint32_t i = 0; i < entries; i++) palAlpha[i] = cdata[i];
+            } else if (colorType == 0 && clen >= 2) {
+                hasTrnsKey = 1;
+                trnsRgb[0] = read_be16(cdata);
+            } else if (colorType == 2 && clen >= 6) {
+                hasTrnsKey = 1;
+                trnsRgb[0] = read_be16(cdata + 0);
+                trnsRgb[1] = read_be16(cdata + 2);
+                trnsRgb[2] = read_be16(cdata + 4);
             }
         } else if (memcmp(ctype, "IDAT", 4) == 0) {
             if (idatLen + clen > idatCap) {
@@ -304,81 +419,75 @@ static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
 
     if (!idat || w == 0 || h == 0) goto fail;
 
-    int bpp = 0;
-    if (colorType == 0) bpp = 1;
-    else if (colorType == 2) bpp = 3;
-    else if (colorType == 3) bpp = 1;
-    else if (colorType == 4) bpp = 2;
-    else if (colorType == 6) bpp = 4;
+    int spp = 0;
+    if (colorType == 0) spp = 1;
+    else if (colorType == 2) spp = 3;
+    else if (colorType == 3) spp = 1;
+    else if (colorType == 4) spp = 2;
+    else if (colorType == 6) spp = 4;
     else goto fail;
 
-    size_t rowBytes = (size_t)w * (size_t)bpp;
-    size_t rawCap = (size_t)h * (rowBytes + 1);
+    size_t bppBits = (size_t)spp * (size_t)bitDepth;
+    size_t bppBytes = (bppBits + 7u) >> 3;
+    if (bppBytes == 0) bppBytes = 1;
+
+    static const uint8_t adamX0[7] = {0, 4, 0, 2, 0, 1, 0};
+    static const uint8_t adamXS[7] = {8, 8, 4, 4, 2, 2, 1};
+    static const uint8_t adamY0[7] = {0, 0, 4, 0, 2, 0, 1};
+    static const uint8_t adamYS[7] = {8, 8, 8, 4, 4, 2, 2};
+
+    size_t rawCap = 0;
+    size_t maxPassBytes = 0;
+    if (interlace == 0) {
+        size_t rb = (w * bppBits + 7u) >> 3;
+        rawCap = (size_t)h * (rb + 1u);
+        maxPassBytes = (size_t)h * rb;
+    } else {
+        for (int p = 0; p < 7; p++) {
+            if (w <= adamX0[p] || h <= adamY0[p]) continue;
+            uint32_t pw = (w - adamX0[p] + adamXS[p] - 1u) / adamXS[p];
+            uint32_t ph = (h - adamY0[p] + adamYS[p] - 1u) / adamYS[p];
+            size_t rb = (pw * bppBits + 7u) >> 3;
+            rawCap += (size_t)ph * (rb + 1u);
+            if ((size_t)ph * rb > maxPassBytes) maxPassBytes = (size_t)ph * rb;
+        }
+    }
+    if (rawCap == 0 || maxPassBytes == 0) goto fail;
+
     uint8_t *raw = (uint8_t *)malloc(rawCap);
-    uint8_t *unfiltered = (uint8_t *)malloc((size_t)h * rowBytes);
-    u16 *pixels = (u16 *)malloc((size_t)w * (size_t)h * sizeof(u16));
-    uint8_t *alpha = (uint8_t *)malloc((size_t)w * (size_t)h);
-    if (!raw || !unfiltered || !pixels || !alpha) {
-        free(raw);
-        free(unfiltered);
-        free(pixels);
-        free(alpha);
+    uint8_t *unfiltered = (uint8_t *)malloc(maxPassBytes);
+    uint8_t *rgba = (uint8_t *)malloc((size_t)w * (size_t)h * 4u);
+    if (!raw || !unfiltered || !rgba) {
+        free(raw); free(unfiltered); free(rgba);
         goto fail;
     }
 
     size_t rawLen = 0;
     if (!inflate_zlib(idat, idatLen, raw, rawCap, &rawLen) || rawLen < rawCap) {
-        free(raw);
-        free(unfiltered);
-        free(pixels);
-        free(alpha);
+        free(raw); free(unfiltered); free(rgba);
         goto fail;
     }
 
-    for (uint32_t y = 0; y < h; y++) {
-        const uint8_t *srcRow = raw + y * (rowBytes + 1);
-        uint8_t filter = srcRow[0];
-        const uint8_t *inPx = srcRow + 1;
-        uint8_t *outPx = unfiltered + y * rowBytes;
-        const uint8_t *prevRow = (y > 0) ? (unfiltered + (y - 1) * rowBytes) : NULL;
-
-        for (size_t i = 0; i < rowBytes; i++) {
-            uint8_t x = inPx[i];
-            uint8_t a = (i >= (size_t)bpp) ? outPx[i - bpp] : 0;
-            uint8_t b = prevRow ? prevRow[i] : 0;
-            uint8_t c = (prevRow && i >= (size_t)bpp) ? prevRow[i - bpp] : 0;
-            if (filter == 0) outPx[i] = x;
-            else if (filter == 1) outPx[i] = (uint8_t)(x + a);
-            else if (filter == 2) outPx[i] = (uint8_t)(x + b);
-            else if (filter == 3) outPx[i] = (uint8_t)(x + ((a + b) >> 1));
-            else outPx[i] = (uint8_t)(x + paeth_pred(a, b, c));
+    if (interlace == 0) {
+        size_t rb = (w * bppBits + 7u) >> 3;
+        unfilter_rows(raw, unfiltered, h, rb, bppBytes);
+        for (uint32_t y = 0; y < h; y++) {
+            decode_row_rgba(unfiltered + y * rb, w, bitDepth, colorType, palette, palAlpha,
+                            hasTrnsKey, trnsRgb, rgba + (size_t)y * w * 4u, 0, 1);
         }
-    }
-
-    for (uint32_t y = 0; y < h; y++) {
-        const uint8_t *row = unfiltered + y * rowBytes;
-        for (uint32_t x = 0; x < w; x++) {
-            uint8_t r = 0, g = 0, b = 0, a = 255;
-            if (colorType == 0) {
-                r = g = b = row[x];
-            } else if (colorType == 2) {
-                r = row[x * 3 + 0]; g = row[x * 3 + 1]; b = row[x * 3 + 2];
-            } else if (colorType == 3) {
-                uint8_t idx = row[x];
-                r = palette[idx][0]; g = palette[idx][1]; b = palette[idx][2];
-                a = palAlpha[idx];
-            } else if (colorType == 4) {
-                r = g = b = row[x * 2 + 0];
-                a = row[x * 2 + 1];
-            } else if (colorType == 6) {
-                r = row[x * 4 + 0]; g = row[x * 4 + 1]; b = row[x * 4 + 2]; a = row[x * 4 + 3];
-            }
-            if (a < 128 || (r > 245 && g < 10 && b > 245)) {
-                pixels[y * w + x] = 0;
-                alpha[y * w + x] = 0;
-            } else {
-                pixels[y * w + x] = emp_rgb24(r, g, b);
-                alpha[y * w + x] = 1;
+    } else {
+        size_t off = 0;
+        for (int p = 0; p < 7; p++) {
+            if (w <= adamX0[p] || h <= adamY0[p]) continue;
+            uint32_t pw = (w - adamX0[p] + adamXS[p] - 1u) / adamXS[p];
+            uint32_t ph = (h - adamY0[p] + adamYS[p] - 1u) / adamYS[p];
+            size_t rb = (pw * bppBits + 7u) >> 3;
+            unfilter_rows(raw + off, unfiltered, ph, rb, bppBytes);
+            off += (size_t)ph * (rb + 1u);
+            for (uint32_t py = 0; py < ph; py++) {
+                uint32_t dy = adamY0[p] + py * adamYS[p];
+                decode_row_rgba(unfiltered + py * rb, pw, bitDepth, colorType, palette, palAlpha,
+                                hasTrnsKey, trnsRgb, rgba + (size_t)dy * w * 4u, adamX0[p], adamXS[p]);
             }
         }
     }
@@ -386,10 +495,59 @@ static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
     free(raw);
     free(unfiltered);
     free(idat);
+    idat = NULL;
+
+    uint32_t dw = w, dh = h;
+    if (w > TEX_MAX_DIM || h > TEX_MAX_DIM) {
+        if (w >= h) {
+            dw = TEX_MAX_DIM;
+            dh = (h * TEX_MAX_DIM) / w;
+        } else {
+            dh = TEX_MAX_DIM;
+            dw = (w * TEX_MAX_DIM) / h;
+        }
+        if (dw < 1) dw = 1;
+        if (dh < 1) dh = 1;
+    }
+
+    u16 *pixels = (u16 *)malloc((size_t)dw * (size_t)dh * sizeof(u16));
+    uint8_t *alpha = (uint8_t *)malloc((size_t)dw * (size_t)dh);
+    if (!pixels || !alpha) {
+        free(pixels); free(alpha); free(rgba);
+        return 0;
+    }
+
+    uint16_t bottomTrim = 0;
+    uint8_t seenOpaque = 0;
+    for (int32_t y = (int32_t)dh - 1; y >= 0; y--) {
+        uint32_t sy = ((uint32_t)y * h) / dh;
+        uint8_t rowOpaque = 0;
+        for (uint32_t x = 0; x < dw; x++) {
+            uint32_t sx = (x * w) / dw;
+            const uint8_t *px = rgba + ((size_t)sy * w + sx) * 4u;
+            uint8_t r = px[0], g = px[1], b = px[2], a = px[3];
+            if (a < 128 || (r > 245 && g < 10 && b > 245)) {
+                pixels[(uint32_t)y * dw + x] = 0;
+                alpha[(uint32_t)y * dw + x] = 0;
+            } else {
+                pixels[(uint32_t)y * dw + x] = emp_rgb24(r, g, b);
+                alpha[(uint32_t)y * dw + x] = 1;
+                rowOpaque = 1;
+            }
+        }
+        if (!seenOpaque) {
+            if (rowOpaque) seenOpaque = 1;
+            else bottomTrim++;
+        }
+    }
+    if (!seenOpaque) bottomTrim = 0;
+
+    free(rgba);
 
     tex->loaded = 1;
-    tex->width = (uint16_t)w;
-    tex->height = (uint16_t)h;
+    tex->width = (uint16_t)dw;
+    tex->height = (uint16_t)dh;
+    tex->bottomTrim = bottomTrim;
     tex->pixels = pixels;
     tex->alpha = alpha;
     return 1;
@@ -401,26 +559,111 @@ fail:
 
 static int gTexPrefixIdx = -1;
 
+static const char *TEX_PREFIXES[3] = {
+    "sdmc:/EMPDS/textures/",
+    "EMPDS/textures/",
+    "/EMPDS/textures/"
+};
+
+static void norm_png_name(const char *src, char *dst, size_t cap) {
+    size_t j = 0;
+    for (size_t i = 0; src[i] && j + 1 < cap; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if (c == 0xC3 && src[i + 1]) {
+            unsigned char n = (unsigned char)src[++i];
+            if (n == 0xA1 || n == 0x81) c = 'a';
+            else if (n == 0xA9 || n == 0x89) c = 'e';
+            else if (n == 0xAD || n == 0x8D) c = 'i';
+            else if (n == 0xB3 || n == 0x93) c = 'o';
+            else if (n == 0xBA || n == 0x9A) c = 'u';
+            else if (n == 0xB1 || n == 0x91) c = 'n';
+            else continue;
+        } else {
+            c = (unsigned char)tolower(c);
+        }
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+            dst[j++] = (char)c;
+        }
+    }
+    dst[j] = '\0';
+}
+
+static FILE *open_sd_dir_match(const char *dirPath, const char *target) {
+    DIR *d = opendir(dirPath);
+    if (!d) return NULL;
+    char wantNorm[64], entNorm[64], fullPath[160];
+    norm_png_name(target, wantNorm, sizeof(wantNorm));
+    size_t wantLen = strlen(wantNorm);
+    FILE *res = NULL;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] == '.') continue;
+        norm_png_name(de->d_name, entNorm, sizeof(entNorm));
+        if (strcmp(entNorm, wantNorm) == 0 ||
+            (wantLen > 8 && strncmp(entNorm, wantNorm, 6) == 0 && strstr(entNorm, ".png") != NULL)) {
+            snprintf(fullPath, sizeof(fullPath), "%s%s", dirPath, de->d_name);
+            res = fopen(fullPath, "rb");
+            if (res) break;
+        }
+    }
+    closedir(d);
+    return res;
+}
+
 static FILE *open_sd_texture(const char *filename) {
-    char path[96];
-    const char *prefixes[3] = {
-        "sdmc:/EMPDS/textures/",
-        "EMPDS/textures/",
-        "/EMPDS/textures/"
-    };
+    char path[128];
     if (gTexPrefixIdx >= 0 && gTexPrefixIdx < 3) {
-        snprintf(path, sizeof(path), "%s%s", prefixes[gTexPrefixIdx], filename);
-        return fopen(path, "rb");
+        snprintf(path, sizeof(path), "%s%s", TEX_PREFIXES[gTexPrefixIdx], filename);
+        FILE *f = fopen(path, "rb");
+        if (f) return f;
+        f = open_sd_dir_match(TEX_PREFIXES[gTexPrefixIdx], filename);
+        if (f) return f;
     }
     for (int i = 0; i < 3; i++) {
-        snprintf(path, sizeof(path), "%s%s", prefixes[i], filename);
+        snprintf(path, sizeof(path), "%s%s", TEX_PREFIXES[i], filename);
         FILE *f = fopen(path, "rb");
         if (f) {
             gTexPrefixIdx = i;
             return f;
         }
     }
+    for (int i = 0; i < 3; i++) {
+        FILE *f = open_sd_dir_match(TEX_PREFIXES[i], filename);
+        if (f) {
+            gTexPrefixIdx = i;
+            return f;
+        }
+    }
     return NULL;
+}
+
+static FILE *open_slot_texture(int slot) {
+    FILE *f = open_sd_texture(TEX_FILENAMES[slot]);
+    if (f) return f;
+    if (slot == TEX_BLD_CONSTRUCTION) {
+        static const char *aliases[] = {
+            "construc.png", "obra.png", "en_construccion.png", "build.png", "building.png", "CONSTRUC.PNG"
+        };
+        for (int a = 0; a < 6 && !f; a++) f = open_sd_texture(aliases[a]);
+    } else if (slot == TEX_ENV_GOLD) {
+        f = open_sd_texture("mina.png");
+        if (!f) f = open_sd_texture("mina_oro.png");
+    } else if (slot == TEX_ENV_STONE) {
+        f = open_sd_texture("cantera.png");
+    } else if (slot == TEX_ENV_ROCK) {
+        f = open_sd_texture("piedras.png");
+        if (!f) f = open_sd_texture("montana.png");
+    } else if (slot == TEX_ENV_TREE) {
+        f = open_sd_texture("bosque.png");
+    } else if (slot == TEX_ENV_BERRY) {
+        f = open_sd_texture("arbusto.png");
+        if (!f) f = open_sd_texture("baya.png");
+    } else if (slot == TEX_BLD_LUMBER_CAMP) {
+        f = open_sd_texture("aserradero.png");
+    } else if (slot == TEX_BLD_TC) {
+        f = open_sd_texture("centro.png");
+    }
+    return f;
 }
 
 uint8_t textures_ensure_fat(void) {
@@ -433,13 +676,12 @@ void textures_init(void) {
     gLoadedCount = 0;
 
     for (int i = 0; i < TEX_SLOT_COUNT; i++) {
-        FILE *f = open_sd_texture(TEX_FILENAMES[i]);
-        if (!f && i == TEX_ENV_GOLD) f = open_sd_texture("mina.png");
+        FILE *f = open_slot_texture(i);
         if (!f) continue;
         fseek(f, 0, SEEK_END);
         long sz = ftell(f);
         fseek(f, 0, SEEK_SET);
-        if (sz > 0 && sz <= 262144) {
+        if (sz > 0 && (unsigned long)sz <= PNG_MAX_FILE_SIZE) {
             uint8_t *buf = (uint8_t *)malloc((size_t)sz);
             if (buf) {
                 if (fread(buf, 1, (size_t)sz, f) == (size_t)sz) {

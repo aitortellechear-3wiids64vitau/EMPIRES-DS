@@ -6,12 +6,14 @@
 typedef enum {
     SFX_ATTACK   = 0, // EMPDS/music/A.mp3 (o .wav)
     SFX_ORDER    = 1, // EMPDS/music/Y.mp3 (o .wav)
-    SFX_COMPLETE = 2  // EMPDS/music/l.mp3 (o .wav)
+    SFX_COMPLETE = 2, // EMPDS/music/l.mp3 (edificio listo)
+    SFX_ENTITY   = 3  // EMPDS/music/e.mp3 (entidad/unidad lista)
 } SfxId;
 
 typedef enum {
-    MUSIC_MODE_MENU = 0, // in.mp3 / in.wav en bucle (intro, titulo y menu)
-    MUSIC_MODE_GAME = 1  // 1..3.mp3 / .wav aleatorios en partida
+    MUSIC_MODE_MENU  = 0, // in.mp3 / in.wav en bucle (intro, titulo y menu)
+    MUSIC_MODE_GAME  = 1, // 1..4.mp3 / .wav en partida (empieza a 30s con 3.mp3, pausa 50-90s entre canciones)
+    MUSIC_MODE_START = 2  // start.mp3 / start.wav al pulsar Start, luego pasa a GAME
 } MusicMode;
 
 void music_init(uint32_t seed);

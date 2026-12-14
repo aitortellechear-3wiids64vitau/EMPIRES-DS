@@ -46,6 +46,7 @@ typedef struct {
     uint8_t loaded;
     uint16_t width;
     uint16_t height;
+    uint16_t bottomTrim;
     u32 *pixels;
     uint8_t *alpha;
 } SDTexture;

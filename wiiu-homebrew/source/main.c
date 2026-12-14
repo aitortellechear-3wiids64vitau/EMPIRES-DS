@@ -95,7 +95,6 @@ static void present_frame(const u32 *softFb) {
 }
 
 static u32 map_wiiu_buttons(const VPADStatus *vpad) {
-    // Strictly NO L, R, ZL, or ZR triggers mapped!
     u32 m = 0;
     u32 h = vpad->hold;
     if (h & VPAD_BUTTON_A)     m |= KEY_A;
@@ -108,6 +107,8 @@ static u32 map_wiiu_buttons(const VPADStatus *vpad) {
     if (h & VPAD_BUTTON_DOWN)  m |= KEY_DDOWN;
     if (h & VPAD_BUTTON_LEFT)  m |= KEY_DLEFT;
     if (h & VPAD_BUTTON_RIGHT) m |= KEY_DRIGHT;
+    if (h & VPAD_BUTTON_L)     m |= KEY_L;
+    if (h & VPAD_BUTTON_R)     m |= KEY_R;
     return m;
 }
 

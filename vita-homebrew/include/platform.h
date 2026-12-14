@@ -23,7 +23,7 @@ typedef int32_t  s32;
 #define EMP_HUD_Y      204
 #define EMP_HUD_H      68
 
-// Logical button bitmask (strictly NO L or R triggers!)
+// Logical button bitmask (L and R used for camera zoom)
 #define KEY_A       (1u << 0)  // Cross (X)
 #define KEY_B       (1u << 1)  // Circle (O)
 #define KEY_X       (1u << 2)  // Triangle
@@ -35,6 +35,8 @@ typedef int32_t  s32;
 #define KEY_DLEFT   (1u << 8)
 #define KEY_DRIGHT  (1u << 9)
 #define KEY_TOUCH   (1u << 10)
+#define KEY_L       (1u << 11) // L Trigger (Zoom Out)
+#define KEY_R       (1u << 12) // R Trigger (Zoom In)
 
 typedef struct {
     u16 px;

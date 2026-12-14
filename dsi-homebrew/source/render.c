@@ -117,7 +117,7 @@ static void blit_sd_texture(u16 *fb, const SDTexture *tex, int sx, int bottomY, 
     int w = tex->width;
     int h = tex->height;
     int x0 = sx - (w >> 1);
-    int y0 = bottomY - h + 4;
+    int y0 = bottomY - h + (int)tex->bottomTrim + 4;
 
     int ty0 = y0 < 0 ? -y0 : 0;
     int ty1 = (y0 + h > DS_H) ? (DS_H - y0) : h;
@@ -234,6 +234,14 @@ static void draw_building_sprite(u16 *fb, const Building *b, int sx, int sy, int
         fill_rect(fb, sx + 1, sy - h - 11, 4, 3, team);
     }
 
+    if (b->type == BLD_TC && b->garrisonCount > 0) {
+        char gbuf[12];
+        snprintf(gbuf, sizeof(gbuf), "G:%d", b->garrisonCount);
+        fill_rect(fb, sx - 12, sy - h - 17, 26, 9, C15(14, 24, 38));
+        draw_rect(fb, sx - 12, sy - h - 17, 26, 9, C15(255, 220, 86));
+        draw_text(fb, sx - 10, sy - h - 16, gbuf, C15(255, 240, 145));
+    }
+
     if (b->hp < (b->maxHp >> 1)) {
         int flick = (frame >> 2) & 3;
         fill_rect(fb, sx - 4 + flick, sy - h + 2, 3, 4, C15(255, 128, 20));
@@ -322,42 +330,6 @@ static void draw_unit_sprite(u16 *fb, const Unit *u, int sx, int sy) {
     }
 }
 
-static void draw_pause_overlay(const GameState *g, u16 *fb) {
-    fill_rect(fb, 36, 16, 184, 170, C15(14, 20, 32));
-    draw_rect(fb, 36, 16, 184, 170, C15(230, 185, 70));
-    draw_rect(fb, 38, 18, 180, 166, C15(85, 115, 160));
-    draw_text(fb, 94, 23, "MENU PAUSA", C15(255, 220, 95));
-
-    char musMuteLbl[32];
-    char musTrackLbl[32];
-    snprintf(musMuteLbl, sizeof(musMuteLbl), "MUSICA: %s", music_is_muted() ? "SILENCIO" : "ACTIVA");
-    snprintf(musTrackLbl, sizeof(musTrackLbl), "PISTA: %s", music_status_label());
-    const char *items[7] = {
-        "REANUDAR PARTIDA",
-        "GUARDAR EN SD",
-        "CARGAR DE SD",
-        musMuteLbl,
-        musTrackLbl,
-        g->gameOnBottom ? "PANTALLA: ABAJO (X)" : "PANTALLA: ARRIBA (X)",
-        "SALIR AL MENU"
-    };
-
-    for (int i = 0; i < 7; i++) {
-        int y = 38 + i * 19;
-        uint8_t sel = (g->pauseSel == i);
-        u16 bg = sel ? C15(42, 74, 118) : C15(22, 32, 48);
-        u16 brd = sel ? C15(245, 205, 85) : C15(65, 88, 122);
-        fill_rect(fb, 46, y, 164, 16, bg);
-        draw_rect(fb, 46, y, 164, 16, brd);
-        draw_text(fb, 52, y + 5, items[i], sel ? C15(255, 245, 175) : C15(205, 220, 238));
-    }
-
-    if (g->statusTimer > 0 && g->statusMsg[0]) {
-        fill_rect(fb, 46, 171, 164, 11, C15(20, 48, 34));
-        draw_text(fb, 50, 173, g->statusMsg, C15(135, 250, 155));
-    }
-}
-
 static void draw_btn(u16 *fb, int x, int y, int w, int h, const char *label, u16 bg, u16 brd) {
     fill_rect(fb, x, y, w, h, bg);
     draw_rect(fb, x, y, w, h, brd);
@@ -368,6 +340,95 @@ static void draw_btn(u16 *fb, int x, int y, int w, int h, const char *label, u16
         fill_rect(fb, x + w - 2, y + 1, 1, h - 2, C15(12, 16, 26));
     }
     draw_text(fb, x + 4, y + ((h - 7) >> 1), label, C15(245, 248, 255));
+}
+
+static void draw_controls_overlay(u16 *fb) {
+    int ox = 20, oy = 12, ow = 216, oh = 168;
+    fill_rect(fb, ox, oy, ow, oh, C15(12, 18, 30));
+    draw_rect(fb, ox, oy, ow, oh, C15(235, 190, 72));
+    draw_rect(fb, ox + 2, oy + 2, ow - 4, oh - 4, C15(75, 110, 165));
+    draw_text(fb, ox + 46, oy + 7, "CONTROLES NINTENDO DS", C15(255, 224, 98));
+    draw_text(fb, ox + 10, oy + 24, "PAD: MOVER CURSOR / CAMARA", C15(195, 228, 255));
+    draw_text(fb, ox + 10, oy + 38, "SELECT + PAD: MOVER CAMARA", C15(195, 228, 255));
+    draw_text(fb, ox + 10, oy + 52, "SELECT: ABRIR MENU DE OBRAS", C15(195, 228, 255));
+    draw_text(fb, ox + 10, oy + 66, "A: SELEC. (2X=GRUPO) / ORD.", C15(195, 228, 255));
+    draw_text(fb, ox + 10, oy + 80, "B: CANCELAR / DESELECC.", C15(195, 228, 255));
+    draw_text(fb, ox + 10, oy + 94, "Y: MENU ECON/MILITAR RAPIDO", C15(135, 248, 165));
+    draw_text(fb, ox + 10, oy + 108, "X: CAMBIAR PANTALLA ARRIBA/AB.", C15(195, 228, 255));
+    draw_text(fb, ox + 10, oy + 122, "START: PAUSA   TACTIL: HUD", C15(195, 228, 255));
+    draw_text(fb, ox + 10, oy + 136, "MINIMAPA: TELETRANSP. CAMARA", C15(195, 228, 255));
+    draw_text(fb, ox + 34, oy + 153, "A / B O TOCAR PARA VOLVER", C15(255, 205, 105));
+}
+
+static void draw_y_menu_overlay(const GameState *g, u16 *fb) {
+    static const char *ECO_NAMES[ECO_COUNT] = {
+        "MANUAL", "EQUILIBR.", "MAD/ORO 50", "COM/MAD",
+        "COM/ORO", "PIE/ORO", "NAVAL", "SOLO COM.",
+        "SOLO MAD.", "CONSTR."
+    };
+    int ox = 16, oy = 24, ow = 224, oh = 148;
+    fill_rect(fb, ox, oy, ow, oh, C15(14, 22, 36));
+    draw_rect(fb, ox, oy, ow, oh, C15(110, 225, 145));
+    draw_rect(fb, ox + 2, oy + 2, ow - 4, oh - 4, C15(58, 92, 138));
+    draw_text(fb, ox + 30, oy + 7, "OPCIONES RAPIDAS (Y)", C15(145, 250, 165));
+
+    char rows[6][36];
+    snprintf(rows[0], sizeof(rows[0]), "AUTO-EXPLORAR: %s", g->autoExplore ? "SI" : "NO");
+    snprintf(rows[1], sizeof(rows[1]), "ECON: < %s >", ECO_NAMES[g->ecoPreset % ECO_COUNT]);
+    snprintf(rows[2], sizeof(rows[2]), "AUTO-GRANJAS: %s", g->autoFarms ? "SI (25M)" : "NO");
+    snprintf(rows[3], sizeof(rows[3]), "POSTURA: %s", g->milStance == STANCE_CHILL ? "CHIL" : "AGRESIVO");
+    snprintf(rows[4], sizeof(rows[4]), "IR AL CENTRO URBANO");
+    snprintf(rows[5], sizeof(rows[5]), "SELEC. ALDEANO INACTIVO");
+
+    for (int r = 0; r < 6; r++) {
+        int ry = 46 + r * 18;
+        uint8_t sel = (g->yMenuSel == r);
+        fill_rect(fb, 24, ry, 208, 15, sel ? C15(42, 82, 118) : C15(22, 34, 52));
+        draw_rect(fb, 24, ry, 208, 15, sel ? C15(135, 250, 165) : C15(66, 94, 132));
+        draw_text(fb, 30, ry + 4, rows[r], sel ? C15(255, 245, 170) : C15(205, 224, 242));
+    }
+    draw_text(fb, ox + 28, oy + 135, "PAD: CAMBIAR  B/Y: CERRAR", C15(165, 195, 225));
+}
+
+static void draw_pause_overlay(const GameState *g, u16 *fb) {
+    if (g->controlsOpen) {
+        draw_controls_overlay(fb);
+        return;
+    }
+    fill_rect(fb, 36, 12, 184, 174, C15(14, 20, 32));
+    draw_rect(fb, 36, 12, 184, 174, C15(230, 185, 70));
+    draw_rect(fb, 38, 14, 180, 170, C15(85, 115, 160));
+    draw_text(fb, 94, 17, "MENU PAUSA", C15(255, 220, 95));
+
+    char musMuteLbl[32];
+    char musTrackLbl[32];
+    snprintf(musMuteLbl, sizeof(musMuteLbl), "MUSICA: %s", music_is_muted() ? "SILENCIO" : "ACTIVA");
+    snprintf(musTrackLbl, sizeof(musTrackLbl), "PISTA: %s", music_status_label());
+    const char *items[8] = {
+        "REANUDAR PARTIDA",
+        "GUARDAR EN SD",
+        "CARGAR DE SD",
+        musMuteLbl,
+        musTrackLbl,
+        g->gameOnBottom ? "PANTALLA: ABAJO (X)" : "PANTALLA: ARRIBA (X)",
+        "CONTROLES",
+        "SALIR AL MENU"
+    };
+
+    for (int i = 0; i < 8; i++) {
+        int y = 26 + i * 18;
+        uint8_t sel = (g->pauseSel == i);
+        u16 bg = sel ? C15(42, 74, 118) : C15(22, 32, 48);
+        u16 brd = sel ? C15(245, 205, 85) : C15(65, 88, 122);
+        fill_rect(fb, 46, y, 164, 15, bg);
+        draw_rect(fb, 46, y, 164, 15, brd);
+        draw_text(fb, 52, y + 4, items[i], sel ? C15(255, 245, 175) : C15(205, 220, 238));
+    }
+
+    if (g->statusTimer > 0 && g->statusMsg[0]) {
+        fill_rect(fb, 46, 171, 164, 11, C15(20, 48, 34));
+        draw_text(fb, 50, 173, g->statusMsg, C15(135, 250, 155));
+    }
 }
 
 void render_game_screen(const GameState *g, u16 *fb) {
@@ -493,6 +554,7 @@ void render_game_screen(const GameState *g, u16 *fb) {
     for (int i = 0; i < MAX_UNITS; i++) {
         const Unit *u = &g->units[i];
         if (!u->active) continue;
+        if (u->state == USTATE_GARRISON && u->targetEntity >= 1000) continue;
         int ux = u->xFp >> FP_SHIFT, uy = u->yFp >> FP_SHIFT;
         if (u->owner != g->localFaction && g->fog[uy][ux] != 2) continue;
         int sx, sy;
@@ -561,7 +623,7 @@ void render_game_screen(const GameState *g, u16 *fb) {
     fill_rect(fb, cx, cy - 5, 1, 4, curCol);
     fill_rect(fb, cx, cy + 2, 1, 4, curCol);
 
-    if (g->hoverMsg[0] && !g->gameOnBottom && g->buildPlaceType < 0 && !g->paused) {
+    if (g->hoverMsg[0] && !g->gameOnBottom && g->buildPlaceType < 0 && !g->paused && !g->yMenuOpen) {
         int lw = (int)strlen(g->hoverMsg) * 6 + 6;
         int lx = cx - (lw >> 1);
         int ly = cy - 18;
@@ -588,6 +650,9 @@ void render_game_screen(const GameState *g, u16 *fb) {
         draw_text(fb, 8, 7, g->statusMsg, C15(255, 240, 160));
     }
 
+    if (g->yMenuOpen && g->gameOnBottom) {
+        draw_y_menu_overlay(g, fb);
+    }
     if (g->paused) {
         draw_pause_overlay(g, fb);
     }
@@ -714,6 +779,7 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     }
     for (int i = 0; i < MAX_UNITS; i++) {
         if (!g->units[i].active) continue;
+        if (g->units[i].state == USTATE_GARRISON && g->units[i].targetEntity >= 1000) continue;
         int ux = g->units[i].xFp >> FP_SHIFT, uy = g->units[i].yFp >> FP_SHIFT;
         if (g->units[i].owner != g->localFaction && g->fog[uy][ux] != 2) continue;
         int px = 4 + ((ux * 72) >> 6);
@@ -766,41 +832,50 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     } else if (g->selectedBuilding >= 0 && g->buildings[g->selectedBuilding].active) {
         const Building *sb = &g->buildings[g->selectedBuilding];
         draw_text(fb, 86, 22, BLD_STATS[sb->type].name, C15(255, 230, 120));
+        int infoY = 66;
         if (sb->type == BLD_TC) {
-            draw_btn(fb, 86, 32, 78, 26, "ALDEANO", C15(36, 74, 52), C15(80, 190, 120));
-            draw_btn(fb, 168, 32, 78, 26, "EDAD +", C15(74, 56, 36), C15(210, 165, 80));
-        } else if (sb->type == BLD_BARRACKS) {
-            draw_btn(fb, 86, 32, 78, 26, "MILICIA", C15(74, 42, 42), C15(200, 95, 95));
-            draw_btn(fb, 168, 32, 78, 26, "LANCERO", C15(74, 52, 42), C15(200, 125, 95));
-        } else if (sb->type == BLD_RANGE) {
-            draw_btn(fb, 86, 32, 78, 26, "ARQUERO", C15(42, 68, 42), C15(100, 190, 100));
-            draw_btn(fb, 168, 32, 78, 26, "GUERRILL.", C15(42, 68, 56), C15(100, 190, 150));
-        } else if (sb->type == BLD_STABLE) {
-            draw_btn(fb, 86, 32, 78, 26, "EXPLORAD.", C15(46, 70, 56), C15(120, 210, 145));
-            draw_btn(fb, 168, 32, 78, 26, "CABALLERO", C15(42, 54, 86), C15(105, 145, 225));
-        } else if (sb->type == BLD_SIEGE) {
-            draw_btn(fb, 86, 32, 78, 26, "ARIETE", C15(74, 56, 38), C15(195, 145, 85));
-            draw_btn(fb, 168, 32, 78, 26, "MANGONEL", C15(84, 60, 38), C15(215, 155, 85));
-        } else if (sb->type == BLD_DOCK) {
-            draw_btn(fb, 86, 32, 78, 26, "PESQUERO", C15(34, 68, 96), C15(90, 175, 230));
-            draw_btn(fb, 168, 32, 78, 26, "GALERA", C15(34, 56, 106), C15(90, 145, 240));
-        } else if (sb->type == BLD_CASTLE) {
-            draw_btn(fb, 86, 32, 78, 26, CIV_DEFS[f->civ].uniqueName, C15(86, 52, 92), C15(215, 130, 230));
-        } else if (sb->type == BLD_BLACKSMITH) {
-            draw_btn(fb, 86, 32, 78, 26, "+1 ATAQ", C15(74, 46, 42), C15(210, 115, 95));
-            draw_btn(fb, 168, 32, 78, 26, "+1 ARMA", C15(46, 56, 78), C15(125, 160, 215));
+            draw_btn(fb, 86, 30, 78, 24, "ALDEANO", C15(36, 74, 52), C15(80, 190, 120));
+            draw_btn(fb, 168, 30, 78, 24, "EDAD +", C15(74, 56, 36), C15(210, 165, 80));
+            draw_btn(fb, 86, 60, 78, 24,
+                     sb->garrisonCount > 0 ? "SALIR CU" : "CAMPANA",
+                     sb->garrisonCount > 0 ? C15(38, 92, 118) : C15(112, 76, 32), C15(235, 195, 90));
+            draw_btn(fb, 168, 60, 78, 24, "EMERG.", C15(128, 38, 38), C15(248, 115, 115));
+            snprintf(buf, sizeof(buf), "HP:%d/%d G:%d/50", sb->hp, sb->maxHp, sb->garrisonCount);
+            infoY = 90;
+        } else {
+            if (sb->type == BLD_BARRACKS) {
+                draw_btn(fb, 86, 32, 78, 26, "MILICIA", C15(74, 42, 42), C15(200, 95, 95));
+                draw_btn(fb, 168, 32, 78, 26, "LANCERO", C15(74, 52, 42), C15(200, 125, 95));
+            } else if (sb->type == BLD_RANGE) {
+                draw_btn(fb, 86, 32, 78, 26, "ARQUERO", C15(42, 68, 42), C15(100, 190, 100));
+                draw_btn(fb, 168, 32, 78, 26, "GUERRILL.", C15(42, 68, 56), C15(100, 190, 150));
+            } else if (sb->type == BLD_STABLE) {
+                draw_btn(fb, 86, 32, 78, 26, "EXPLORAD.", C15(46, 70, 56), C15(120, 210, 145));
+                draw_btn(fb, 168, 32, 78, 26, "CABALLERO", C15(42, 54, 86), C15(105, 145, 225));
+            } else if (sb->type == BLD_SIEGE) {
+                draw_btn(fb, 86, 32, 78, 26, "ARIETE", C15(74, 56, 38), C15(195, 145, 85));
+                draw_btn(fb, 168, 32, 78, 26, "MANGONEL", C15(84, 60, 38), C15(215, 155, 85));
+            } else if (sb->type == BLD_DOCK) {
+                draw_btn(fb, 86, 32, 78, 26, "PESQUERO", C15(34, 68, 96), C15(90, 175, 230));
+                draw_btn(fb, 168, 32, 78, 26, "GALERA", C15(34, 56, 106), C15(90, 145, 240));
+            } else if (sb->type == BLD_CASTLE) {
+                draw_btn(fb, 86, 32, 78, 26, CIV_DEFS[f->civ].uniqueName, C15(86, 52, 92), C15(215, 130, 230));
+            } else if (sb->type == BLD_BLACKSMITH) {
+                draw_btn(fb, 86, 32, 78, 26, "+1 ATAQ", C15(74, 46, 42), C15(210, 115, 95));
+                draw_btn(fb, 168, 32, 78, 26, "+1 ARMA", C15(46, 56, 78), C15(125, 160, 215));
+            }
+            snprintf(buf, sizeof(buf), "HP:%d/%d", sb->hp, sb->maxHp);
         }
-        snprintf(buf, sizeof(buf), "HP:%d/%d", sb->hp, sb->maxHp);
-        draw_text(fb, 86, 66, buf, C15(150, 230, 160));
+        draw_text(fb, 86, infoY, buf, C15(150, 230, 160));
         if (sb->queueType >= 0) {
             snprintf(buf, sizeof(buf), "COLA:%d", sb->queueTimer / 6);
-            draw_text(fb, 86, 80, buf, C15(140, 240, 180));
-            fill_rect(fb, 86, 92, 160, 8, C15(14, 20, 30));
-            draw_rect(fb, 86, 92, 160, 8, C15(100, 160, 210));
+            draw_text(fb, 86, infoY + 13, buf, C15(140, 240, 180));
+            fill_rect(fb, 86, infoY + 24, 160, 8, C15(14, 20, 30));
+            draw_rect(fb, 86, infoY + 24, 160, 8, C15(100, 160, 210));
             int pct = 158 - (sb->queueTimer > 200 ? 150 : (sb->queueTimer * 158) / 260);
             if (pct < 8) pct = 8;
             if (pct > 158) pct = 158;
-            fill_rect(fb, 87, 93, pct, 6, C15(70, 210, 130));
+            fill_rect(fb, 87, infoY + 25, pct, 6, C15(70, 210, 130));
         }
     } else {
         int selCnt = 0;
@@ -824,16 +899,20 @@ void render_hud_screen(const GameState *g, u16 *fb) {
                  g->touchActionMode ? C15(120, 38, 38) : C15(38, 72, 118),
                  C15(205, 215, 235));
         draw_text(fb, 86, 76, "A: SEL.(2X=GRUPO)/ORD", C15(175, 190, 210));
-        draw_text(fb, 86, 89, "B: CANCELAR   Y: IR CU", C15(175, 190, 210));
-        draw_text(fb, 86, 102, "TOCA MINIMAPA = MOVER", C15(135, 220, 255));
+        draw_text(fb, 86, 89, "Y: ECON/MIL  B: CANC.", C15(135, 245, 165));
+        snprintf(buf, sizeof(buf), "POST:%s  AF:%s",
+                 g->milStance == STANCE_CHILL ? "CHIL" : "AGRES",
+                 g->autoFarms ? "SI" : "NO");
+        draw_text(fb, 86, 102, buf, C15(135, 220, 255));
         snprintf(buf, sizeof(buf), "MUS: %s", music_status_label());
         draw_text(fb, 86, 117, buf, C15(160, 225, 175));
     }
 
-    draw_btn(fb, 2,   164, 58, 24, "ALD?",  C15(45, 58, 76), C15(130, 165, 210));
-    draw_btn(fb, 64,  164, 58, 24, "CU",    C15(45, 58, 76), C15(130, 165, 210));
-    draw_btn(fb, 126, 164, 60, 24, "OBRA",  C15(68, 56, 36), C15(215, 175, 90));
-    draw_btn(fb, 190, 164, 64, 24, "X:PANT",C15(34, 72, 124),C15(105, 185, 255));
+    draw_btn(fb, 2,   164, 44, 24, "ALD?",   C15(45, 58, 76), C15(130, 165, 210));
+    draw_btn(fb, 48,  164, 44, 24, "CU",     C15(45, 58, 76), C15(130, 165, 210));
+    draw_btn(fb, 94,  164, 48, 24, "OBRA",   C15(68, 56, 36), C15(215, 175, 90));
+    draw_btn(fb, 144, 164, 56, 24, "Y:ECON", C15(36, 92, 60), C15(125, 245, 165));
+    draw_btn(fb, 202, 164, 52, 24, "X:PANT", C15(34, 72, 124), C15(105, 185, 255));
 
     if (g->statusTimer > 0 && g->statusMsg[0] && !g->paused) {
         fill_rect(fb, 84, 144, 166, 13, C15(14, 28, 44));
@@ -841,6 +920,9 @@ void render_hud_screen(const GameState *g, u16 *fb) {
         draw_text(fb, 88, 147, g->statusMsg, C15(255, 235, 130));
     }
 
+    if (g->yMenuOpen && !g->gameOnBottom) {
+        draw_y_menu_overlay(g, fb);
+    }
     if (g->paused) {
         draw_pause_overlay(g, fb);
     }

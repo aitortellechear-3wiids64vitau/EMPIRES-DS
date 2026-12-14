@@ -67,7 +67,7 @@ void lan_start_connect(LanSession *lan, uint8_t asHost, uint8_t myCiv);
 void lan_start_nifi(LanSession *lan, uint8_t asHost, uint8_t myCiv);
 void lan_tick_lobby(LanSession *lan, struct GameState *g, uint8_t myCiv);
 void lan_guest_send_join(LanSession *lan, uint8_t myCiv);
-void lan_host_send_start(LanSession *lan, uint8_t hostCiv, uint8_t guestCiv, uint32_t seed);
+void lan_host_send_start(LanSession *lan, uint8_t hostCiv, uint8_t guestCiv, uint8_t mapType, uint32_t seed);
 void lan_send_cmd(LanSession *lan, const NetCmdPacket *cmd);
 void lan_tick_match(LanSession *lan, struct GameState *g);
 void lan_shutdown(void);

@@ -43,14 +43,16 @@ typedef struct __attribute__((packed)) {
     uint8_t queueSec;
 } NetBldSnap;
 
+#define BLDS_PER_CHUNK 24
+#define BLD_CHUNKS ((MAX_BUILDINGS + BLDS_PER_CHUNK - 1) / BLDS_PER_CHUNK)
 typedef struct __attribute__((packed)) {
     NetHeader hdr;
     NetFactionSnap factions[2];
     uint8_t bldCount;
     uint8_t gameOver;
     uint8_t playerWon;
-    uint8_t pad;
-    NetBldSnap blds[MAX_BUILDINGS];
+    uint8_t bldPage;
+    NetBldSnap blds[BLDS_PER_CHUNK];
 } NetWorldSyncPacket;
 
 typedef struct __attribute__((packed)) {
@@ -63,7 +65,8 @@ typedef struct __attribute__((packed)) {
     int16_t hp;
 } NetUnitSnap;
 
-#define UNITS_PER_CHUNK 88
+#define UNITS_PER_CHUNK 24
+#define UNIT_CHUNKS ((MAX_UNITS + UNITS_PER_CHUNK - 1) / UNITS_PER_CHUNK)
 typedef struct __attribute__((packed)) {
     NetHeader hdr;
     uint8_t chunkIdx;
@@ -74,8 +77,8 @@ typedef struct __attribute__((packed)) {
 
 typedef char emp_chk_hdr[(sizeof(NetHeader) == 12) ? 1 : -1];
 typedef char emp_chk_cmd[(sizeof(NetCmdPacket) == 40) ? 1 : -1];
-typedef char emp_chk_ws[(sizeof(NetWorldSyncPacket) == 844) ? 1 : -1];
-typedef char emp_chk_uc[(sizeof(NetUnitChunkPacket) == 896) ? 1 : -1];
+typedef char emp_chk_ws[(sizeof(NetWorldSyncPacket) == 284) ? 1 : -1];
+typedef char emp_chk_uc[(sizeof(NetUnitChunkPacket) == 256) ? 1 : -1];
 
 static int ensure_soc_ready(void) {
     if (!gAcInited) {
@@ -113,6 +116,7 @@ static int open_lan_socket(void) {
     if (sock < 0) return -1;
 
     int yes = 1;
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
     setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes));
 
     int flags = fcntl(sock, F_GETFL, 0);
@@ -200,17 +204,19 @@ void lan_guest_send_join(LanSession *lan, uint8_t myCiv) {
     pkt.type = 2;
     pkt.civ = myCiv;
     send_pkt(lan, lan->peerAddr, &pkt, sizeof(pkt));
+    snprintf(lan->statusText, sizeof(lan->statusText), "UNIENDOSE A PARTIDA...");
 }
 
-void lan_host_send_start(LanSession *lan, uint8_t hostCiv, uint8_t guestCiv, uint32_t seed) {
+void lan_host_send_start(LanSession *lan, uint8_t hostCiv, uint8_t guestCiv, uint8_t mapType, uint32_t seed) {
     if (!lan->peerFound || lan->sock < 0) return;
     NetHeader pkt;
     memset(&pkt, 0, sizeof(pkt));
     pkt.magic = EMP_MAGIC;
     pkt.type = 3;
     pkt.civ = hostCiv;
-    pkt.extra = guestCiv;
+    pkt.extra = (uint8_t)((guestCiv & 0x0Fu) | ((mapType & 0x0Fu) << 4));
     pkt.seed = seed;
+    send_pkt(lan, lan->peerAddr, &pkt, sizeof(pkt));
     send_pkt(lan, lan->peerAddr, &pkt, sizeof(pkt));
     lan->state = LAN_PLAYING;
     lan->matchSeed = seed;
@@ -275,9 +281,10 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
 
     static uint8_t rxBuf[1500] __attribute__((aligned(4)));
     struct sockaddr_in from;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
         ssize_t n = recv_pkt(lan, rxBuf, sizeof(rxBuf), &from);
         if (n < (ssize_t)sizeof(NetHeader)) break;
+        if (gMyIpNet != 0 && from.sin_addr.s_addr == gMyIpNet) continue;
         NetHeader *hdr = (NetHeader *)rxBuf;
         if (hdr->magic != EMP_MAGIC) continue;
 
@@ -304,7 +311,7 @@ void lan_tick_lobby(LanSession *lan, GameState *g, uint8_t myCiv) {
             g->menuCiv = (CivId)((hdr->extra & 0x0Fu) % CIV_COUNT);
             MapType mtype = (MapType)(((hdr->extra >> 4) & 0x0Fu) % MAP_COUNT);
             game_start_match_full(g, (CivId)(hdr->civ % CIV_COUNT), g->menuCiv, mtype, hdr->seed);
-            music_set_mode(MUSIC_MODE_GAME);
+            music_set_mode(MUSIC_MODE_START);
             break;
         }
     }
@@ -315,9 +322,10 @@ void lan_tick_match(LanSession *lan, GameState *g) {
 
     static uint8_t rxBuf[1500] __attribute__((aligned(4)));
     struct sockaddr_in from;
-    for (int iter = 0; iter < 6; iter++) {
+    for (int iter = 0; iter < 12; iter++) {
         ssize_t n = recv_pkt(lan, rxBuf, sizeof(rxBuf), &from);
         if (n < (ssize_t)sizeof(NetHeader)) break;
+        if (gMyIpNet != 0 && from.sin_addr.s_addr == gMyIpNet) continue;
         NetHeader *hdr = (NetHeader *)rxBuf;
         if (hdr->magic != EMP_MAGIC) continue;
 
@@ -337,22 +345,28 @@ void lan_tick_match(LanSession *lan, GameState *g) {
                 g->factions[f].popCap = ws->factions[f].popCap;
                 g->factions[f].kills = ws->factions[f].kills;
             }
-            for (int i = 0; i < MAX_BUILDINGS; i++) g->buildings[i].active = 0;
-            int bc = ws->bldCount > MAX_BUILDINGS ? MAX_BUILDINGS : ws->bldCount;
-            for (int i = 0; i < bc; i++) {
-                const NetBldSnap *bs = &ws->blds[i];
-                if (bs->idx >= MAX_BUILDINGS || bs->type >= BLD_TYPE_COUNT) continue;
-                Building *b = &g->buildings[bs->idx];
-                b->active = 1;
-                b->owner = bs->owner;
-                b->type = bs->type;
-                b->built = bs->built;
-                b->tx = bs->tx;
-                b->ty = bs->ty;
-                b->hp = bs->hp;
-                b->maxHp = (int16_t)BLD_STATS[bs->type].maxHp;
-                b->queueType = bs->queueType;
-                b->queueTimer = (int16_t)(bs->queueSec * 6);
+            int page = (int)ws->bldPage;
+            if (page < BLD_CHUNKS) {
+                int base = page * BLDS_PER_CHUNK;
+                int end = base + BLDS_PER_CHUNK;
+                if (end > MAX_BUILDINGS) end = MAX_BUILDINGS;
+                for (int i = base; i < end; i++) g->buildings[i].active = 0;
+                int bc = ws->bldCount > BLDS_PER_CHUNK ? BLDS_PER_CHUNK : ws->bldCount;
+                for (int i = 0; i < bc; i++) {
+                    const NetBldSnap *bs = &ws->blds[i];
+                    if (bs->idx >= MAX_BUILDINGS || bs->type >= BLD_TYPE_COUNT) continue;
+                    Building *b = &g->buildings[bs->idx];
+                    b->active = 1;
+                    b->owner = bs->owner;
+                    b->type = bs->type;
+                    b->built = bs->built;
+                    b->tx = bs->tx;
+                    b->ty = bs->ty;
+                    b->hp = bs->hp;
+                    b->maxHp = (int16_t)BLD_STATS[bs->type].maxHp;
+                    b->queueType = bs->queueType;
+                    b->queueTimer = (int16_t)(bs->queueSec * 6);
+                }
             }
             if (ws->gameOver) {
                 g->gameOver = 1;
@@ -360,81 +374,104 @@ void lan_tick_match(LanSession *lan, GameState *g) {
             }
         } else if (!lan->isHost && hdr->type == 6 && n >= (ssize_t)sizeof(NetUnitChunkPacket)) {
             const NetUnitChunkPacket *uc = (const NetUnitChunkPacket *)rxBuf;
-            int base = uc->chunkIdx * UNITS_PER_CHUNK;
-            int end = base + UNITS_PER_CHUNK;
-            if (end > MAX_UNITS) end = MAX_UNITS;
-            for (int i = base; i < end; i++) g->units[i].active = 0;
-            int cnt = uc->count > UNITS_PER_CHUNK ? UNITS_PER_CHUNK : uc->count;
-            for (int i = 0; i < cnt; i++) {
-                const NetUnitSnap *us = &uc->units[i];
-                if (us->idx >= MAX_UNITS || us->type >= UNIT_TYPE_COUNT) continue;
-                Unit *u = &g->units[us->idx];
-                int32_t newX = ((int32_t)us->xTile8) << 4;
-                int32_t newY = ((int32_t)us->yTile8) << 4;
-                int32_t isoDx = (newX - u->xFp) - (newY - u->yFp);
-                if (isoDx < -4) u->facingLeft = 1;
-                else if (isoDx > 4) u->facingLeft = 0;
-                u->active = 1;
-                u->owner = us->owner;
-                u->type = us->type;
-                u->state = us->state;
-                u->xFp = newX;
-                u->yFp = newY;
-                u->hp = us->hp;
-                u->maxHp = (int16_t)UNIT_STATS[us->type].maxHp;
+            if (uc->chunkIdx < UNIT_CHUNKS) {
+                int base = uc->chunkIdx * UNITS_PER_CHUNK;
+                int end = base + UNITS_PER_CHUNK;
+                if (end > MAX_UNITS) end = MAX_UNITS;
+                for (int i = base; i < end; i++) g->units[i].active = 0;
+                int cnt = uc->count > UNITS_PER_CHUNK ? UNITS_PER_CHUNK : uc->count;
+                for (int i = 0; i < cnt; i++) {
+                    const NetUnitSnap *us = &uc->units[i];
+                    if (us->idx >= MAX_UNITS || us->type >= UNIT_TYPE_COUNT) continue;
+                    Unit *u = &g->units[us->idx];
+                    int32_t newX = ((int32_t)us->xTile8) << 4;
+                    int32_t newY = ((int32_t)us->yTile8) << 4;
+                    int32_t isoDx = (newX - u->xFp) - (newY - u->yFp);
+                    if (isoDx < -4) u->facingLeft = 1;
+                    else if (isoDx > 4) u->facingLeft = 0;
+                    u->active = 1;
+                    u->owner = us->owner;
+                    u->type = us->type;
+                    u->state = us->state;
+                    u->xFp = newX;
+                    u->yFp = newY;
+                    u->hp = us->hp;
+                    u->maxHp = (int16_t)UNIT_STATS[us->type].maxHp;
+                }
             }
         }
     }
 
     if (lan->isHost && (g->frameCount % 6) == 0) {
+        int bldSweep = (int)((g->frameCount / 6) % BLD_CHUNKS);
         static NetWorldSyncPacket ws;
-        memset(&ws, 0, sizeof(ws));
-        ws.hdr.magic = EMP_MAGIC;
-        ws.hdr.type = 5;
-        ws.hdr.seq = ++lan->seqCounter;
-        for (int f = 0; f < 2; f++) {
-            ws.factions[f].wood = (uint16_t)g->factions[f].wood;
-            ws.factions[f].food = (uint16_t)g->factions[f].food;
-            ws.factions[f].gold = (uint16_t)g->factions[f].gold;
-            ws.factions[f].stone = (uint16_t)g->factions[f].stone;
-            ws.factions[f].age = (uint8_t)g->factions[f].age;
-            ws.factions[f].civ = (uint8_t)g->factions[f].civ;
-            ws.factions[f].pop = (uint8_t)g->factions[f].pop;
-            ws.factions[f].popCap = (uint8_t)g->factions[f].popCap;
-            ws.factions[f].kills = (uint16_t)g->factions[f].kills;
-        }
-        ws.gameOver = g->gameOver;
-        ws.playerWon = g->playerWon;
-        int bc = 0;
-        for (int i = 0; i < MAX_BUILDINGS && bc < MAX_BUILDINGS; i++) {
-            if (!g->buildings[i].active) continue;
-            NetBldSnap *bs = &ws.blds[bc++];
-            bs->idx = (uint8_t)i;
-            bs->owner = g->buildings[i].owner;
-            bs->type = g->buildings[i].type;
-            bs->built = g->buildings[i].built;
-            bs->tx = (uint8_t)g->buildings[i].tx;
-            bs->ty = (uint8_t)g->buildings[i].ty;
-            bs->hp = g->buildings[i].hp;
-            bs->queueType = (int8_t)g->buildings[i].queueType;
-            bs->queueSec = (uint8_t)(g->buildings[i].queueTimer / 6);
-        }
-        ws.bldCount = (uint8_t)bc;
-        send_pkt(lan, lan->peerAddr, &ws, sizeof(ws));
+        for (int page = 0; page < BLD_CHUNKS; page++) {
+            int start = page * BLDS_PER_CHUNK;
+            int end = start + BLDS_PER_CHUNK;
+            if (end > MAX_BUILDINGS) end = MAX_BUILDINGS;
+            int hasActive = 0;
+            for (int i = start; i < end; i++) {
+                if (g->buildings[i].active) { hasActive = 1; break; }
+            }
+            if (page != 0 && page != bldSweep && !hasActive) continue;
 
+            memset(&ws, 0, sizeof(ws));
+            ws.hdr.magic = EMP_MAGIC;
+            ws.hdr.type = 5;
+            ws.hdr.seq = ++lan->seqCounter;
+            ws.hdr.extra = (uint8_t)page;
+            for (int f = 0; f < 2; f++) {
+                ws.factions[f].wood = (uint16_t)g->factions[f].wood;
+                ws.factions[f].food = (uint16_t)g->factions[f].food;
+                ws.factions[f].gold = (uint16_t)g->factions[f].gold;
+                ws.factions[f].stone = (uint16_t)g->factions[f].stone;
+                ws.factions[f].age = (uint8_t)g->factions[f].age;
+                ws.factions[f].civ = (uint8_t)g->factions[f].civ;
+                ws.factions[f].pop = (uint8_t)g->factions[f].pop;
+                ws.factions[f].popCap = (uint8_t)g->factions[f].popCap;
+                ws.factions[f].kills = (uint16_t)g->factions[f].kills;
+            }
+            ws.gameOver = g->gameOver;
+            ws.playerWon = g->playerWon;
+            ws.bldPage = (uint8_t)page;
+            int bc = 0;
+            for (int i = start; i < end && bc < BLDS_PER_CHUNK; i++) {
+                if (!g->buildings[i].active) continue;
+                NetBldSnap *bs = &ws.blds[bc++];
+                bs->idx = (uint8_t)i;
+                bs->owner = g->buildings[i].owner;
+                bs->type = g->buildings[i].type;
+                bs->built = g->buildings[i].built;
+                bs->tx = (uint8_t)g->buildings[i].tx;
+                bs->ty = (uint8_t)g->buildings[i].ty;
+                bs->hp = g->buildings[i].hp;
+                bs->queueType = (int8_t)g->buildings[i].queueType;
+                bs->queueSec = (uint8_t)(g->buildings[i].queueTimer / 6);
+            }
+            ws.bldCount = (uint8_t)bc;
+            send_pkt(lan, lan->peerAddr, &ws, sizeof(ws));
+        }
+
+        int unitSweep = (int)((g->frameCount / 6) % UNIT_CHUNKS);
         static NetUnitChunkPacket uc;
-        for (int chunk = 0; chunk < 2; chunk++) {
-            memset(&uc, 0, sizeof(uc));
-            uc.hdr.magic = EMP_MAGIC;
-            uc.hdr.type = 6;
-            uc.chunkIdx = (uint8_t)chunk;
+        for (int chunk = 0; chunk < UNIT_CHUNKS; chunk++) {
             int start = chunk * UNITS_PER_CHUNK;
             int end = start + UNITS_PER_CHUNK;
             if (end > MAX_UNITS) end = MAX_UNITS;
             int cnt = 0;
             for (int i = start; i < end; i++) {
+                if (g->units[i].active) cnt++;
+            }
+            if (cnt == 0 && chunk != unitSweep) continue;
+
+            memset(&uc, 0, sizeof(uc));
+            uc.hdr.magic = EMP_MAGIC;
+            uc.hdr.type = 6;
+            uc.chunkIdx = (uint8_t)chunk;
+            int out = 0;
+            for (int i = start; i < end && out < UNITS_PER_CHUNK; i++) {
                 if (!g->units[i].active) continue;
-                NetUnitSnap *us = &uc.units[cnt++];
+                NetUnitSnap *us = &uc.units[out++];
                 us->idx = (uint8_t)i;
                 us->owner = g->units[i].owner;
                 us->type = g->units[i].type;
@@ -443,7 +480,7 @@ void lan_tick_match(LanSession *lan, GameState *g) {
                 us->yTile8 = (int16_t)(g->units[i].yFp >> 4);
                 us->hp = g->units[i].hp;
             }
-            uc.count = (uint8_t)cnt;
+            uc.count = (uint8_t)out;
             send_pkt(lan, lan->peerAddr, &uc, sizeof(uc));
         }
     }

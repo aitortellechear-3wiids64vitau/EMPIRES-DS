@@ -86,11 +86,42 @@ static void draw_iso_diamond_fast(u16 *fb, int fbW, int fbH, int cx, int topY, u
     }
 }
 
-static void draw_iso_diamond_outline(u16 *fb, int fbW, int fbH, int cx, int topY, u16 col, u16 border) {
-    for (int dy = 0; dy <= 12; dy++) {
+static int render_zoom_num(const GameState *g) {
+    if (g->zoomLevel == 0) return 7;
+    if (g->zoomLevel == 2) return 15;
+    return 10;
+}
+
+static void draw_iso_diamond_zoom(u16 *fb, int fbW, int fbH, int cx, int topY, int halfTw, int halfTh, u16 col, u16 border) {
+    int th = halfTh * 2;
+    if (th <= 0 || halfTh <= 0) return;
+    int dy0 = (topY < 0) ? -topY : 0;
+    int dy1 = (topY + th >= fbH) ? (fbH - 1 - topY) : th;
+    if (dy0 > dy1) return;
+
+    for (int dy = dy0; dy <= dy1; dy++) {
+        int d = (dy <= halfTh) ? dy : (th - dy);
+        int span = (halfTw * d) / halfTh;
+        int rx0 = cx - span;
+        int rx1 = cx + span;
+        if (rx1 < 0 || rx0 >= fbW) continue;
+        u16 *row = &fb[(topY + dy) * fbW];
+        int x0 = rx0 < 0 ? 0 : rx0;
+        int x1 = rx1 >= fbW ? fbW - 1 : rx1;
+        for (int px = x0; px <= x1; px++) {
+            row[px] = (px == rx0 || px == rx1) ? border : col;
+        }
+    }
+}
+
+static void draw_iso_diamond_outline_zoom(u16 *fb, int fbW, int fbH, int cx, int topY, int halfTw, int halfTh, u16 col, u16 border) {
+    int th = halfTh * 2;
+    if (th <= 0 || halfTh <= 0) return;
+    for (int dy = 0; dy <= th; dy++) {
         int py = topY + dy;
         if ((unsigned)py >= (unsigned)fbH) continue;
-        int span = ISO_SPANS[dy];
+        int d = (dy <= halfTh) ? dy : (th - dy);
+        int span = (halfTw * d) / halfTh;
         int x0 = cx - span, x1 = cx + span;
         put_px(fb, fbW, fbH, x0, py, border);
         put_px(fb, fbW, fbH, x1, py, border);
@@ -106,34 +137,65 @@ static u16 faction_color(uint8_t owner) {
     return C16(255, 200, 28);
 }
 
-static void blit_sd_texture(u16 *fb, int fbW, int fbH, const SDTexture *tex, int sx, int bottomY, u16 teamCol, uint8_t flipX, uint8_t fogState) {
+static void blit_sd_texture_zoom(u16 *fb, int fbW, int fbH, const SDTexture *tex, int sx, int bottomY,
+                                 u16 teamCol, uint8_t flipX, uint8_t fogState, int zNum) {
     int w = tex->width;
     int h = tex->height;
-    int x0 = sx - (w >> 1);
-    int y0 = bottomY - h + 4;
+    if (zNum == 10) {
+        int x0 = sx - (w >> 1);
+        int y0 = bottomY - h + (int)tex->bottomTrim + 4;
 
-    int ty0 = y0 < 0 ? -y0 : 0;
-    int ty1 = (y0 + h > fbH) ? (fbH - y0) : h;
-    int tx0 = x0 < 0 ? -x0 : 0;
-    int tx1 = (x0 + w > fbW) ? (fbW - x0) : w;
+        int ty0 = y0 < 0 ? -y0 : 0;
+        int ty1 = (y0 + h > fbH) ? (fbH - y0) : h;
+        int tx0 = x0 < 0 ? -x0 : 0;
+        int tx1 = (x0 + w > fbW) ? (fbW - x0) : w;
 
-    for (int ty = ty0; ty < ty1; ty++) {
-        const u16 *srcRow = &tex->pixels[ty * w];
-        const uint8_t *alphaRow = &tex->alpha[ty * w];
-        u16 *dstRow = &fb[(y0 + ty) * fbW + x0];
-        if (flipX) {
-            for (int tx = tx0; tx < tx1; tx++) {
-                int sIdx = w - 1 - tx;
-                if (alphaRow[sIdx]) {
-                    u16 c = srcRow[sIdx];
-                    dstRow[tx] = (fogState == 1) ? (u16)((c >> 1) & 0x7BEFu) : c;
+        for (int ty = ty0; ty < ty1; ty++) {
+            const u16 *srcRow = &tex->pixels[ty * w];
+            const uint8_t *alphaRow = &tex->alpha[ty * w];
+            u16 *dstRow = &fb[(y0 + ty) * fbW + x0];
+            if (flipX) {
+                for (int tx = tx0; tx < tx1; tx++) {
+                    int sIdx = w - 1 - tx;
+                    if (alphaRow[sIdx]) {
+                        u16 c = srcRow[sIdx];
+                        dstRow[tx] = (fogState == 1) ? (u16)((c >> 1) & 0x7BEFu) : c;
+                    }
+                }
+            } else {
+                for (int tx = tx0; tx < tx1; tx++) {
+                    if (alphaRow[tx]) {
+                        u16 c = srcRow[tx];
+                        dstRow[tx] = (fogState == 1) ? (u16)((c >> 1) & 0x7BEFu) : c;
+                    }
                 }
             }
-        } else {
-            for (int tx = tx0; tx < tx1; tx++) {
-                if (alphaRow[tx]) {
-                    u16 c = srcRow[tx];
-                    dstRow[tx] = (fogState == 1) ? (u16)((c >> 1) & 0x7BEFu) : c;
+        }
+    } else {
+        int dw = (w * zNum + 5) / 10;
+        int dh = (h * zNum + 5) / 10;
+        if (dw < 2) dw = 2;
+        if (dh < 2) dh = 2;
+        int trimDst = ((int)tex->bottomTrim * zNum) / 10;
+        int x0 = sx - (dw >> 1);
+        int y0 = bottomY - dh + trimDst + ((4 * zNum + 5) / 10);
+
+        int dy0 = y0 < 0 ? -y0 : 0;
+        int dy1 = (y0 + dh > fbH) ? (fbH - y0) : dh;
+        int dx0 = x0 < 0 ? -x0 : 0;
+        int dx1 = (x0 + dw > fbW) ? (fbW - x0) : dw;
+
+        for (int dy = dy0; dy < dy1; dy++) {
+            int sy = (dy * h) / dh;
+            const u16 *srcRow = &tex->pixels[sy * w];
+            const uint8_t *alphaRow = &tex->alpha[sy * w];
+            u16 *dstRow = &fb[(y0 + dy) * fbW + x0];
+            for (int dx = dx0; dx < dx1; dx++) {
+                int sIdx = (dx * w) / dw;
+                if (flipX) sIdx = w - 1 - sIdx;
+                if (alphaRow[sIdx]) {
+                    u16 c = srcRow[sIdx];
+                    dstRow[dx] = (fogState == 1) ? (u16)((c >> 1) & 0x7BEFu) : c;
                 }
             }
         }
@@ -173,22 +235,25 @@ static void draw_tree(u16 *fb, int fbW, int fbH, int sx, int sy, uint8_t fogStat
     }
 }
 
-static void draw_building_sprite(u16 *fb, int fbW, int fbH, const Building *b, int sx, int sy, int32_t frame) {
+static void draw_building_sprite(u16 *fb, int fbW, int fbH, const Building *b, int sx, int sy, int32_t frame, int zNum) {
     u16 team = faction_color(b->owner);
     TexSlot slot = b->built ? (TexSlot)(TEX_BLD_TC + b->type) : TEX_BLD_CONSTRUCTION;
     const SDTexture *sdTex = textures_get(slot);
 
-    int w = BLD_STATS[b->type].size * 12;
-    int h = (b->type == BLD_CASTLE || b->type == BLD_TC) ? 18 :
-            (b->type == BLD_TOWER ? 22 : (b->type == BLD_WALL ? 9 : (b->type == BLD_FARM ? 10 : 14)));
-    if (b->type == BLD_HOUSE) { w = 13; h = 10; }
+    int w = (BLD_STATS[b->type].size * 12 * zNum) / 10;
+    int baseH = (b->type == BLD_CASTLE || b->type == BLD_TC) ? 18 :
+                (b->type == BLD_TOWER ? 22 : (b->type == BLD_WALL ? 9 : (b->type == BLD_FARM ? 10 : 14)));
+    int h = (baseH * zNum) / 10;
+    if (b->type == BLD_HOUSE) { w = (13 * zNum) / 10; h = (10 * zNum) / 10; }
+    if (w < 6) w = 6;
+    if (h < 5) h = 5;
 
     fill_rect(fb, fbW, fbH, sx - (w >> 1) + 2, sy, w, 3, C16(18, 26, 18));
 
     if (sdTex) {
-        blit_sd_texture(fb, fbW, fbH, sdTex, sx, sy, team, 0, 2);
-        w = sdTex->width;
-        h = sdTex->height;
+        blit_sd_texture_zoom(fb, fbW, fbH, sdTex, sx, sy, team, 0, 2, zNum);
+        w = (sdTex->width * zNum) / 10;
+        h = (sdTex->height * zNum) / 10;
     } else if (!b->built) {
         fill_rect(fb, fbW, fbH, sx - (w >> 1), sy - h, w, h, C16(156, 118, 66));
         fill_rect(fb, fbW, fbH, sx - (w >> 1) + 2, sy - h + 2, w - 4, h - 4, C16(118, 86, 46));
@@ -197,12 +262,13 @@ static void draw_building_sprite(u16 *fb, int fbW, int fbH, const Building *b, i
         draw_rect(fb, fbW, fbH, sx - (w >> 1), sy - h, w, h, C16(72, 52, 28));
         fill_rect(fb, fbW, fbH, sx + 1, sy - h - 5, 4, 3, team);
     } else if (b->type == BLD_FARM) {
-        fill_rect(fb, fbW, fbH, sx - 12, sy - 10, 24, 10, C16(132, 92, 46));
-        draw_rect(fb, fbW, fbH, sx - 12, sy - 10, 24, 10, C16(178, 128, 64));
+        fill_rect(fb, fbW, fbH, sx - (w >> 1), sy - h, w, h, C16(132, 92, 46));
+        draw_rect(fb, fbW, fbH, sx - (w >> 1), sy - h, w, h, C16(178, 128, 64));
         for (int r = 0; r < 3; r++) {
-            fill_rect(fb, fbW, fbH, sx - 10, sy - 8 + r * 3, 20, 2, (r & 1) ? C16(242, 208, 62) : C16(108, 198, 68));
+            int ry = sy - h + 2 + (r * (h - 2)) / 3;
+            fill_rect(fb, fbW, fbH, sx - (w >> 1) + 2, ry, w - 4, 2, (r & 1) ? C16(242, 208, 62) : C16(108, 198, 68));
         }
-        fill_rect(fb, fbW, fbH, sx - 11, sy - 13, 4, 3, team);
+        fill_rect(fb, fbW, fbH, sx - (w >> 1) + 1, sy - h - 3, 4, 3, team);
     } else {
         u16 wall = C16(218, 204, 172);
         u16 wallShade = C16(166, 152, 126);
@@ -233,6 +299,14 @@ static void draw_building_sprite(u16 *fb, int fbW, int fbH, const Building *b, i
         fill_rect(fb, fbW, fbH, sx + 1, sy - h - 11, 4, 3, team);
     }
 
+    if (b->type == BLD_TC && b->garrisonCount > 0) {
+        char gbuf[12];
+        snprintf(gbuf, sizeof(gbuf), "G:%d", b->garrisonCount);
+        fill_rect(fb, fbW, fbH, sx - 12, sy - h - 17, 26, 9, C16(14, 24, 38));
+        draw_rect(fb, fbW, fbH, sx - 12, sy - h - 17, 26, 9, C16(255, 220, 86));
+        draw_text(fb, fbW, fbH, sx - 10, sy - h - 16, gbuf, C16(255, 240, 145));
+    }
+
     if (b->hp < (b->maxHp >> 1)) {
         int flick = (frame >> 2) & 3;
         fill_rect(fb, fbW, fbH, sx - 4 + flick, sy - h + 2, 3, 4, C16(255, 128, 20));
@@ -250,7 +324,7 @@ static void draw_building_sprite(u16 *fb, int fbW, int fbH, const Building *b, i
     }
 }
 
-static void draw_unit_sprite(u16 *fb, int fbW, int fbH, const Unit *u, int sx, int sy) {
+static void draw_unit_sprite(u16 *fb, int fbW, int fbH, const Unit *u, int sx, int sy, int zNum) {
     u16 team = faction_color(u->owner);
     TexSlot slot = (TexSlot)(TEX_UNIT_VILLAGER + u->type);
     if (u->type == UNIT_SCOUT && textures_get(TEX_UNIT_KNIGHT)) {
@@ -266,7 +340,7 @@ static void draw_unit_sprite(u16 *fb, int fbW, int fbH, const Unit *u, int sx, i
     }
 
     if (sdTex) {
-        blit_sd_texture(fb, fbW, fbH, sdTex, sx, sy + step, team, u->facingLeft, 2);
+        blit_sd_texture_zoom(fb, fbW, fbH, sdTex, sx, sy + step, team, u->facingLeft, 2, zNum);
     } else if (u->type == UNIT_FISHING || u->type == UNIT_GALLEY) {
         fill_rect(fb, fbW, fbH, sx - 7, sy - 4 + step, 14, 4, C16(136, 86, 46));
         put_px(fb, fbW, fbH, sx + dir * 7, sy - 5 + step, C16(168, 108, 60));
@@ -321,7 +395,61 @@ static void draw_unit_sprite(u16 *fb, int fbW, int fbH, const Unit *u, int sx, i
     }
 }
 
+static void draw_controls_overlay(u16 *fb, int fbW, int fbH) {
+    int ox = (fbW - 216) >> 1;
+    int oy = (fbH - 166) >> 1;
+    fill_rect(fb, fbW, fbH, ox, oy, 216, 166, C16(12, 18, 30));
+    draw_rect(fb, fbW, fbH, ox, oy, 216, 166, C16(235, 190, 72));
+    draw_rect(fb, fbW, fbH, ox + 2, oy + 2, 212, 162, C16(75, 110, 165));
+    draw_text(fb, fbW, fbH, ox + 46, oy + 7, "CONTROLES 3DS", C16(255, 224, 98));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 24, "CIRCLE PAD: MOVER CAMARA", C16(195, 228, 255));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 38, "L / R: ZOOM 70/100/150%", C16(255, 232, 130));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 52, "PAD/TACTIL: CURSOR / ARRASTR.", C16(195, 228, 255));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 66, "A: SELEC. (2X=GRUPO) / ORD.", C16(195, 228, 255));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 80, "B: CANCELAR / DESELECC.", C16(195, 228, 255));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 94, "Y: MENU ECON/MILITAR RAPIDO", C16(135, 248, 165));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 108, "X: CAMBIAR PANTALLA ARRIBA/AB.", C16(195, 228, 255));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 122, "SELECT: MENU DE OBRAS", C16(195, 228, 255));
+    draw_text(fb, fbW, fbH, ox + 10, oy + 136, "START: PAUSA  TACTIL: HUD", C16(195, 228, 255));
+    draw_text(fb, fbW, fbH, ox + 36, oy + 152, "A/B O TOCAR PARA VOLVER", C16(255, 205, 105));
+}
+
+static void draw_y_menu_overlay(const GameState *g, u16 *fb, int fbW, int fbH) {
+    static const char *ECO_NAMES[ECO_COUNT] = {
+        "MANUAL", "EQUILIBR.", "MAD/ORO 50", "COM/MAD",
+        "COM/ORO", "PIE/ORO", "NAVAL", "SOLO COM.",
+        "SOLO MAD.", "CONSTR."
+    };
+    int ox = (fbW - 208) >> 1;
+    int oy = (fbH - 148) >> 1;
+    fill_rect(fb, fbW, fbH, ox, oy, 208, 148, C16(14, 22, 36));
+    draw_rect(fb, fbW, fbH, ox, oy, 208, 148, C16(110, 225, 145));
+    draw_rect(fb, fbW, fbH, ox + 2, oy + 2, 204, 144, C16(58, 92, 138));
+    draw_text(fb, fbW, fbH, ox + 24, oy + 7, "OPCIONES RAPIDAS (Y)", C16(145, 250, 165));
+
+    char rows[6][36];
+    snprintf(rows[0], sizeof(rows[0]), "AUTO-EXPLORAR: %s", g->autoExplore ? "SI" : "NO");
+    snprintf(rows[1], sizeof(rows[1]), "ECON: < %s >", ECO_NAMES[g->ecoPreset % ECO_COUNT]);
+    snprintf(rows[2], sizeof(rows[2]), "AUTO-GRANJAS: %s", g->autoFarms ? "SI (25M)" : "NO");
+    snprintf(rows[3], sizeof(rows[3]), "POSTURA: %s", g->milStance == STANCE_CHILL ? "CHIL" : "AGRESIVO");
+    snprintf(rows[4], sizeof(rows[4]), "IR AL CENTRO URBANO");
+    snprintf(rows[5], sizeof(rows[5]), "SELEC. ALDEANO INACTIVO");
+
+    for (int r = 0; r < 6; r++) {
+        int ry = oy + 24 + r * 19;
+        uint8_t sel = (g->yMenuSel == r);
+        fill_rect(fb, fbW, fbH, ox + 8, ry, 192, 16, sel ? C16(42, 82, 118) : C16(22, 34, 52));
+        draw_rect(fb, fbW, fbH, ox + 8, ry, 192, 16, sel ? C16(135, 250, 165) : C16(66, 94, 132));
+        draw_text(fb, fbW, fbH, ox + 14, ry + 5, rows[r], sel ? C16(255, 245, 170) : C16(205, 224, 242));
+    }
+    draw_text(fb, fbW, fbH, ox + 20, oy + 139, "PAD: CAMBIAR  B/Y: CERRAR", C16(165, 195, 225));
+}
+
 static void draw_pause_overlay(const GameState *g, u16 *fb, int fbW, int fbH) {
+    if (g->controlsOpen) {
+        draw_controls_overlay(fb, fbW, fbH);
+        return;
+    }
     int ox = (fbW - 184) >> 1;
     int oy = (fbH - 170) >> 1;
     fill_rect(fb, fbW, fbH, ox, oy, 184, 170, C16(14, 20, 32));
@@ -333,29 +461,25 @@ static void draw_pause_overlay(const GameState *g, u16 *fb, int fbW, int fbH) {
     char musTrackLbl[32];
     snprintf(musMuteLbl, sizeof(musMuteLbl), "MUSICA: %s", music_is_muted() ? "SILENCIO" : "ACTIVA");
     snprintf(musTrackLbl, sizeof(musTrackLbl), "PISTA: %s", music_status_label());
-    const char *items[7] = {
+    const char *items[8] = {
         "REANUDAR PARTIDA",
         "GUARDAR EN SD",
         "CARGAR DE SD",
         musMuteLbl,
         musTrackLbl,
         g->gameOnBottom ? "PANTALLA: ABAJO (X)" : "PANTALLA: ARRIBA (X)",
+        "CONTROLES",
         "SALIR AL MENU"
     };
 
-    for (int i = 0; i < 7; i++) {
-        int y = oy + 22 + i * 19;
+    for (int i = 0; i < 8; i++) {
+        int y = oy + 22 + i * 18;
         uint8_t sel = (g->pauseSel == i);
         u16 bg = sel ? C16(42, 74, 118) : C16(22, 32, 48);
         u16 brd = sel ? C16(245, 205, 85) : C16(65, 88, 122);
-        fill_rect(fb, fbW, fbH, ox + 10, y, 164, 16, bg);
-        draw_rect(fb, fbW, fbH, ox + 10, y, 164, 16, brd);
-        draw_text(fb, fbW, fbH, ox + 16, y + 5, items[i], sel ? C16(255, 245, 175) : C16(205, 220, 238));
-    }
-
-    if (g->statusTimer > 0 && g->statusMsg[0]) {
-        fill_rect(fb, fbW, fbH, ox + 10, oy + 155, 164, 11, C16(20, 48, 34));
-        draw_text(fb, fbW, fbH, ox + 14, oy + 157, g->statusMsg, C16(135, 250, 155));
+        fill_rect(fb, fbW, fbH, ox + 10, y, 164, 15, bg);
+        draw_rect(fb, fbW, fbH, ox + 10, y, 164, 15, brd);
+        draw_text(fb, fbW, fbH, ox + 16, y + 4, items[i], sel ? C16(255, 245, 175) : C16(205, 220, 238));
     }
 }
 
@@ -374,14 +498,17 @@ static void draw_btn(u16 *fb, int fbW, int fbH, int x, int y, int w, int h, cons
 void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
     fill_screen_fast(fb, fbW, fbH, C16(10, 16, 24));
 
+    int zNum = render_zoom_num(g);
+    int halfTw = (12 * zNum + 5) / 10;
+    int halfTh = (6 * zNum + 5) / 10;
     int camX = g->camX;
     int camY = g->camY;
     int halfW = fbW >> 1;
     int halfH = fbH >> 1;
-    int wyMin = camY - halfH - 30;
-    int wyMax = camY + halfH + 30;
-    int wxMin = camX - halfW - 38;
-    int wxMax = camX + halfW + 38;
+    int wyMin = camY - ((halfH + 36) * 10) / zNum;
+    int wyMax = camY + ((halfH + 36) * 10) / zNum;
+    int wxMin = camX - ((halfW + 44) * 10) / zNum;
+    int wxMax = camX + ((halfW + 44) * 10) / zNum;
 
     int sumMin = (wyMin / 6) - 2;
     int sumMax = (wyMax / 6) + 2;
@@ -401,16 +528,16 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
         if (txMin < loClamp) txMin = loClamp;
         if (txMax > hiClamp) txMax = hiClamp;
 
-        int baseSy = sum * 6 - camY + halfH;
-        if (baseSy < -24 || baseSy >= fbH + 24) continue;
+        int baseSy = ((((sum * 6) - camY) * zNum) / 10) + halfH;
+        if (baseSy < -32 || baseSy >= fbH + 32) continue;
 
         for (int tx = txMin; tx <= txMax; tx++) {
             int ty = sum - tx;
             uint8_t fog = g->fog[ty][tx];
             if (fog == 0) continue;
 
-            int sx = (tx - ty) * 12 - camX + halfW;
-            if (sx < -20 || sx >= fbW + 20) continue;
+            int sx = (((((tx - ty) * 12) - camX) * zNum) / 10) + halfW;
+            if (sx < -32 || sx >= fbW + 32) continue;
 
             uint8_t t = g->tiles[ty][tx];
             int checker = (tx + ty) & 1;
@@ -440,15 +567,17 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
                 col = (u16)((col >> 1) & 0x7BEFu);
                 brd = (u16)((brd >> 1) & 0x7BEFu);
             }
-            draw_iso_diamond_fast(fb, fbW, fbH, sx, baseSy, col, brd);
+            if (zNum == 10) draw_iso_diamond_fast(fb, fbW, fbH, sx, baseSy, col, brd);
+            else draw_iso_diamond_zoom(fb, fbW, fbH, sx, baseSy, halfTw, halfTh, col, brd);
 
+            int groundY = baseSy + halfTh;
             if (t == TILE_FOREST) {
                 const SDTexture *et = textures_get(TEX_ENV_TREE);
-                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
-                else draw_tree(fb, fbW, fbH, sx, baseSy + 6, fog, g->activeBiome);
+                if (et) blit_sd_texture_zoom(fb, fbW, fbH, et, sx, groundY, 0, 0, fog, zNum);
+                else draw_tree(fb, fbW, fbH, sx, groundY, fog, g->activeBiome);
             } else if (t == TILE_ROCK) {
                 const SDTexture *et = textures_get(TEX_ENV_ROCK);
-                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                if (et) blit_sd_texture_zoom(fb, fbW, fbH, et, sx, groundY, 0, 0, fog, zNum);
                 else {
                     u16 rk = fog == 2 ? C16(146, 140, 134) : C16(72, 68, 64);
                     u16 rkHi = fog == 2 ? ((g->activeBiome == BIOME_SNOW) ? C16(242, 248, 255) : C16(196, 190, 184)) : C16(100, 96, 94);
@@ -457,7 +586,7 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
                 }
             } else if (t == TILE_BERRY) {
                 const SDTexture *et = textures_get(TEX_ENV_BERRY);
-                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                if (et) blit_sd_texture_zoom(fb, fbW, fbH, et, sx, groundY, 0, 0, fog, zNum);
                 else {
                     fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(34, 166, 58) : C16(18, 84, 30));
                     put_px(fb, fbW, fbH, sx - 2, baseSy + 3, C16(248, 36, 72));
@@ -465,14 +594,14 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
                 }
             } else if (t == TILE_GOLD) {
                 const SDTexture *et = textures_get(TEX_ENV_GOLD);
-                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                if (et) blit_sd_texture_zoom(fb, fbW, fbH, et, sx, groundY, 0, 0, fog, zNum);
                 else {
                     fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(255, 206, 28) : C16(128, 102, 18));
                     fill_rect(fb, fbW, fbH, sx - 2, baseSy + 1, 4, 2, C16(255, 248, 144));
                 }
             } else if (t == TILE_STONE) {
                 const SDTexture *et = textures_get(TEX_ENV_STONE);
-                if (et) blit_sd_texture(fb, fbW, fbH, et, sx, baseSy + 6, 0, 0, fog);
+                if (et) blit_sd_texture_zoom(fb, fbW, fbH, et, sx, groundY, 0, 0, fog, zNum);
                 else {
                     fill_rect(fb, fbW, fbH, sx - 4, baseSy + 2, 8, 5, fog == 2 ? C16(174, 182, 194) : C16(88, 92, 98));
                     fill_rect(fb, fbW, fbH, sx - 2, baseSy + 1, 4, 2, C16(224, 232, 242));
@@ -488,19 +617,20 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
         int sz = BLD_STATS[b->type].size;
         int sx, sy;
         game_tile_to_screen(g, b->tx * FP_ONE + ((sz * FP_ONE) >> 1), b->ty * FP_ONE + ((sz * FP_ONE) >> 1), &sx, &sy);
-        if (sx < -40 || sx >= fbW + 40 || sy < -40 || sy >= fbH + 40) continue;
-        draw_building_sprite(fb, fbW, fbH, b, sx, sy, g->frameCount);
+        if (sx < -52 || sx >= fbW + 52 || sy < -52 || sy >= fbH + 52) continue;
+        draw_building_sprite(fb, fbW, fbH, b, sx, sy, g->frameCount, zNum);
     }
 
     for (int i = 0; i < MAX_UNITS; i++) {
         const Unit *u = &g->units[i];
         if (!u->active) continue;
+        if (u->state == USTATE_GARRISON && u->targetEntity >= 1000) continue;
         int ux = u->xFp >> FP_SHIFT, uy = u->yFp >> FP_SHIFT;
         if (u->owner != g->localFaction && g->fog[uy][ux] != 2) continue;
         int sx, sy;
         game_tile_to_screen(g, u->xFp, u->yFp, &sx, &sy);
-        if (sx < -24 || sx >= fbW + 24 || sy < -24 || sy >= fbH + 24) continue;
-        draw_unit_sprite(fb, fbW, fbH, u, sx, sy);
+        if (sx < -32 || sx >= fbW + 32 || sy < -32 || sy >= fbH + 32) continue;
+        draw_unit_sprite(fb, fbW, fbH, u, sx, sy, zNum);
     }
 
     for (int i = 0; i < MAX_PROJ; i++) {
@@ -526,12 +656,12 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
             for (int dx = 0; dx < sz; dx++) {
                 int sx, sy;
                 game_tile_to_screen(g, (ptx + dx) * FP_ONE, (pty + dy) * FP_ONE, &sx, &sy);
-                draw_iso_diamond_outline(fb, fbW, fbH, sx, sy, fillC, brdC);
+                draw_iso_diamond_outline_zoom(fb, fbW, fbH, sx, sy, halfTw, halfTh, fillC, brdC);
             }
         }
         int csx, csy;
         game_tile_to_screen(g, ptx * FP_ONE + ((sz * FP_ONE) >> 1), pty * FP_ONE + ((sz * FP_ONE) >> 1), &csx, &csy);
-        int gw = sz * 12, gh = 14;
+        int gw = (sz * 12 * zNum) / 10, gh = (14 * zNum) / 10;
         draw_rect(fb, fbW, fbH, csx - (gw >> 1), csy - gh, gw, gh, brdC);
 
         char prevLbl[32];
@@ -560,7 +690,7 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
     fill_rect(fb, fbW, fbH, cx, cy - 5, 1, 4, curCol);
     fill_rect(fb, fbW, fbH, cx, cy + 2, 1, 4, curCol);
 
-    if (g->hoverMsg[0] && !g->gameOnBottom && g->buildPlaceType < 0 && !g->paused) {
+    if (g->hoverMsg[0] && !g->gameOnBottom && g->buildPlaceType < 0 && !g->paused && !g->yMenuOpen) {
         int lw = (int)strlen(g->hoverMsg) * 6 + 6;
         int lx = cx - (lw >> 1), ly = cy - 18;
         if (lx < 2) lx = 2;
@@ -586,6 +716,7 @@ void render_game_screen(const GameState *g, u16 *fb, int fbW, int fbH) {
         draw_text(fb, fbW, fbH, 8, 7, g->statusMsg, C16(255, 240, 160));
     }
 
+    if (g->yMenuOpen && g->gameOnBottom) draw_y_menu_overlay(g, fb, fbW, fbH);
     if (g->paused) draw_pause_overlay(g, fb, fbW, fbH);
     if (g->gameOver) {
         if (!g->spectateWorld) {
@@ -729,7 +860,7 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     draw_text(fb, DS_W, DS_H, 5, 108, ageNames[f->age], C16(245, 205, 90));
     snprintf(buf, sizeof(buf), "BAJAS:%d", f->kills);
     draw_text(fb, DS_W, DS_H, 5, 119, buf, C16(210, 220, 230));
-    snprintf(buf, sizeof(buf), "TEX:%d/%d", textures_loaded_count(), TEX_SLOT_COUNT);
+    snprintf(buf, sizeof(buf), "ZOOM:%s", g->zoomLevel == 0 ? "70%" : (g->zoomLevel == 2 ? "150%" : "100%"));
     draw_text(fb, DS_W, DS_H, 5, 130, buf, C16(150, 238, 195));
     draw_text(fb, DS_W, DS_H, 5, 140,
               g->lan.state == LAN_PLAYING ? "LAN OK" : (g->isNew3ds ? "N3DS OK" : "3DS OK"),
@@ -754,41 +885,49 @@ void render_hud_screen(const GameState *g, u16 *fb) {
     } else if (g->selectedBuilding >= 0 && g->buildings[g->selectedBuilding].active) {
         const Building *sb = &g->buildings[g->selectedBuilding];
         draw_text(fb, DS_W, DS_H, 86, 22, BLD_STATS[sb->type].name, C16(255, 230, 120));
+        int infoY = 66;
         if (sb->type == BLD_TC) {
-            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "ALDEANO", C16(36, 74, 52), C16(80, 190, 120));
-            draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "EDAD +", C16(74, 56, 36), C16(210, 165, 80));
-        } else if (sb->type == BLD_BARRACKS) {
-            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "MILICIA", C16(74, 42, 42), C16(200, 95, 95));
-            draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "LANCERO", C16(74, 52, 42), C16(200, 125, 95));
-        } else if (sb->type == BLD_RANGE) {
-            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "ARQUERO", C16(42, 68, 42), C16(100, 190, 100));
-            draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "GUERRILL.", C16(42, 68, 56), C16(100, 190, 150));
-        } else if (sb->type == BLD_STABLE) {
-            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "EXPLORAD.", C16(46, 70, 56), C16(120, 210, 145));
-            draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "CABALLERO", C16(42, 54, 86), C16(105, 145, 225));
-        } else if (sb->type == BLD_SIEGE) {
-            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "ARIETE", C16(74, 56, 38), C16(195, 145, 85));
-            draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "MANGONEL", C16(84, 60, 38), C16(215, 155, 85));
-        } else if (sb->type == BLD_DOCK) {
-            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "PESQUERO", C16(34, 68, 96), C16(90, 175, 230));
-            draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "GALERA", C16(34, 56, 106), C16(90, 145, 240));
-        } else if (sb->type == BLD_CASTLE) {
-            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, CIV_DEFS[f->civ].uniqueName, C16(86, 52, 92), C16(215, 130, 230));
-        } else if (sb->type == BLD_BLACKSMITH) {
-            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "+1 ATAQ", C16(74, 46, 42), C16(210, 115, 95));
-            draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "+1 ARMA", C16(46, 56, 78), C16(125, 160, 215));
+            draw_btn(fb, DS_W, DS_H, 86, 32, 78, 24, "ALDEANO", C16(36, 74, 52), C16(80, 190, 120));
+            draw_btn(fb, DS_W, DS_H, 168, 32, 78, 24, "EDAD +", C16(74, 56, 36), C16(210, 165, 80));
+            draw_btn(fb, DS_W, DS_H, 86, 62, 78, 24, sb->garrisonCount > 0 ? "SALIR CU" : "CAMPANA",
+                     sb->garrisonCount > 0 ? C16(38, 92, 118) : C16(112, 76, 32), C16(235, 195, 90));
+            draw_btn(fb, DS_W, DS_H, 168, 62, 78, 24, "EMERG.", C16(128, 38, 38), C16(248, 115, 115));
+            snprintf(buf, sizeof(buf), "HP:%d/%d G:%d/50", sb->hp, sb->maxHp, sb->garrisonCount);
+            infoY = 92;
+        } else {
+            if (sb->type == BLD_BARRACKS) {
+                draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "MILICIA", C16(74, 42, 42), C16(200, 95, 95));
+                draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "LANCERO", C16(74, 52, 42), C16(200, 125, 95));
+            } else if (sb->type == BLD_RANGE) {
+                draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "ARQUERO", C16(42, 68, 42), C16(100, 190, 100));
+                draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "GUERRILL.", C16(42, 68, 56), C16(100, 190, 150));
+            } else if (sb->type == BLD_STABLE) {
+                draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "EXPLORAD.", C16(46, 70, 56), C16(120, 210, 145));
+                draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "CABALLERO", C16(42, 54, 86), C16(105, 145, 225));
+            } else if (sb->type == BLD_SIEGE) {
+                draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "ARIETE", C16(74, 56, 38), C16(195, 145, 85));
+                draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "MANGONEL", C16(84, 60, 38), C16(215, 155, 85));
+            } else if (sb->type == BLD_DOCK) {
+                draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "PESQUERO", C16(34, 68, 96), C16(90, 175, 230));
+                draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "GALERA", C16(34, 56, 106), C16(90, 145, 240));
+            } else if (sb->type == BLD_CASTLE) {
+                draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, CIV_DEFS[f->civ].uniqueName, C16(86, 52, 92), C16(215, 130, 230));
+            } else if (sb->type == BLD_BLACKSMITH) {
+                draw_btn(fb, DS_W, DS_H, 86, 32, 78, 26, "+1 ATAQ", C16(74, 46, 42), C16(210, 115, 95));
+                draw_btn(fb, DS_W, DS_H, 168, 32, 78, 26, "+1 ARMA", C16(46, 56, 78), C16(125, 160, 215));
+            }
+            snprintf(buf, sizeof(buf), "HP:%d/%d", sb->hp, sb->maxHp);
         }
-        snprintf(buf, sizeof(buf), "HP:%d/%d", sb->hp, sb->maxHp);
-        draw_text(fb, DS_W, DS_H, 86, 66, buf, C16(150, 230, 160));
+        draw_text(fb, DS_W, DS_H, 86, infoY, buf, C16(150, 230, 160));
         if (sb->queueType >= 0) {
             snprintf(buf, sizeof(buf), "COLA:%d", sb->queueTimer / 6);
-            draw_text(fb, DS_W, DS_H, 86, 80, buf, C16(140, 240, 180));
-            fill_rect(fb, DS_W, DS_H, 86, 92, 160, 8, C16(14, 20, 30));
-            draw_rect(fb, DS_W, DS_H, 86, 92, 160, 8, C16(100, 160, 210));
+            draw_text(fb, DS_W, DS_H, 86, infoY + 13, buf, C16(140, 240, 180));
+            fill_rect(fb, DS_W, DS_H, 86, infoY + 24, 160, 8, C16(14, 20, 30));
+            draw_rect(fb, DS_W, DS_H, 86, infoY + 24, 160, 8, C16(100, 160, 210));
             int pct = 158 - (sb->queueTimer > 200 ? 150 : (sb->queueTimer * 158) / 260);
             if (pct < 8) pct = 8;
             if (pct > 158) pct = 158;
-            fill_rect(fb, DS_W, DS_H, 87, 93, pct, 6, C16(70, 210, 130));
+            fill_rect(fb, DS_W, DS_H, 87, infoY + 25, pct, 6, C16(70, 210, 130));
         }
     } else {
         int selCnt = 0, firstU = -1;
@@ -811,16 +950,20 @@ void render_hud_screen(const GameState *g, u16 *fb) {
                  g->touchActionMode ? C16(120, 38, 38) : C16(38, 72, 118),
                  C16(205, 215, 235));
         draw_text(fb, DS_W, DS_H, 86, 76, "A: SEL.(2X=GRUPO)/ORD", C16(175, 190, 210));
-        draw_text(fb, DS_W, DS_H, 86, 89, "B: CANCELAR   Y: IR CU", C16(175, 190, 210));
-        draw_text(fb, DS_W, DS_H, 86, 102, "CIRCLE PAD = CAMARA", C16(135, 220, 255));
+        draw_text(fb, DS_W, DS_H, 86, 89, "Y: ECON/MIL  L/R: ZOOM", C16(135, 245, 165));
+        snprintf(buf, sizeof(buf), "POST:%s  AF:%s",
+                 g->milStance == STANCE_CHILL ? "CHIL" : "AGRES",
+                 g->autoFarms ? "SI" : "NO");
+        draw_text(fb, DS_W, DS_H, 86, 102, buf, C16(135, 220, 255));
         snprintf(buf, sizeof(buf), "MUS: %s", music_status_label());
         draw_text(fb, DS_W, DS_H, 86, 117, buf, C16(160, 225, 175));
     }
 
-    draw_btn(fb, DS_W, DS_H, 2,   164, 58, 24, "ALD?",   C16(45, 58, 76), C16(130, 165, 210));
-    draw_btn(fb, DS_W, DS_H, 64,  164, 58, 24, "CU",     C16(45, 58, 76), C16(130, 165, 210));
-    draw_btn(fb, DS_W, DS_H, 126, 164, 60, 24, "OBRA",   C16(68, 56, 36), C16(215, 175, 90));
-    draw_btn(fb, DS_W, DS_H, 190, 164, 64, 24, "X:PANT", C16(34, 72, 124), C16(105, 185, 255));
+    draw_btn(fb, DS_W, DS_H, 2,   164, 44, 24, "ALD?",   C16(45, 58, 76), C16(130, 165, 210));
+    draw_btn(fb, DS_W, DS_H, 48,  164, 44, 24, "CU",     C16(45, 58, 76), C16(130, 165, 210));
+    draw_btn(fb, DS_W, DS_H, 94,  164, 48, 24, "OBRA",   C16(68, 56, 36), C16(215, 175, 90));
+    draw_btn(fb, DS_W, DS_H, 144, 164, 56, 24, "Y:ECON", C16(36, 92, 60), C16(125, 245, 165));
+    draw_btn(fb, DS_W, DS_H, 202, 164, 52, 24, "X:PANT", C16(34, 72, 124), C16(105, 185, 255));
 
     if (g->statusTimer > 0 && g->statusMsg[0] && !g->paused) {
         fill_rect(fb, DS_W, DS_H, 84, 144, 166, 13, C16(14, 28, 44));
@@ -828,6 +971,7 @@ void render_hud_screen(const GameState *g, u16 *fb) {
         draw_text(fb, DS_W, DS_H, 88, 147, g->statusMsg, C16(255, 235, 130));
     }
 
+    if (g->yMenuOpen && !g->gameOnBottom) draw_y_menu_overlay(g, fb, DS_W, DS_H);
     if (g->paused) draw_pause_overlay(g, fb, DS_W, DS_H);
     if (g->gameOver && !g->gameOnBottom) {
         if (!g->spectateWorld) {

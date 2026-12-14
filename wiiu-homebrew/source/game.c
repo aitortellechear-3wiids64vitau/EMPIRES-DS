@@ -26,9 +26,9 @@ const UnitStats UNIT_STATS[UNIT_TYPE_COUNT] = {
     {"LANCERO",     50,  6, FP_ONE,      14,  35, 25,  0, 180, 0},
     {"ARQUERO",     36,  6, 5 * FP_ONE,  13,   0, 25, 45, 200, 0},
     {"GUERRILLERO", 38,  5, 4 * FP_ONE,  13,  25, 35,  0, 190, 0},
-    {"EXPLORADOR",  55,  4, FP_ONE,      21,  80,  0,  0, 200, 0},
-    {"CABALLERO",  110, 12, FP_ONE,      18,  60,  0, 75, 250, 0},
-    {"UNICA",      135, 16, 2 * FP_ONE,  16,  70,  0, 65, 270, 0},
+    {"EXPLORADOR",  55,  4, FP_ONE,      14,  80,  0,  0, 200, 0},
+    {"CABALLERO",  110, 12, FP_ONE,      12,  60,  0, 75, 250, 0},
+    {"UNICA",      135, 16, 2 * FP_ONE,  12,  70,  0, 65, 270, 0},
     {"ARIETE",     190, 28, FP_ONE,       9,   0,160, 75, 320, 0},
     {"MANGONEL",    65, 24, 6 * FP_ONE,   9,   0,160,135, 340, 0},
     {"PESQUERO",    75,  0, FP_ONE,      15,   0, 75,  0, 220, 1},
@@ -48,7 +48,7 @@ const BuildingStats BLD_STATS[BLD_TYPE_COUNT] = {
     {"TORRE",      420, 1,  35,  90, 0, 8, 6 * FP_ONE, 0},
     {"MURO",       320, 1,   0,   5, 0, 0, 0,          0},
     {"MOLINO",     360, 1, 100,   0, 0, 0, 0,          0},
-    {"GRANJA",     260, 1,  60,   0, 0, 0, 0,          0},
+    {"GRANJA",     260, 1,  25,   0, 0, 0, 0,          0},
     {"MADERERO",   340, 1, 100,   0, 0, 0, 0,          0},
     {"MINERO",     340, 1, 100,   0, 0, 0, 0,          0}
 };
@@ -85,20 +85,28 @@ void game_reroll_seed(GameState *g) {
     g->menuBiome = (MapBiome)(mix % BIOME_COUNT);
 }
 
+static int get_zoom_ratio(const GameState *g) {
+    if (g->zoomLevel == 0) return 7;
+    if (g->zoomLevel == 2) return 15;
+    return 10;
+}
+
 void game_tile_to_screen(const GameState *g, int32_t txFp, int32_t tyFp, int *sx, int *sy) {
     int centerX = EMP_VIEW_W >> 1;
     int centerY = EMP_VIEW_Y + (EMP_VIEW_H >> 1);
     int32_t isoX = ((txFp - tyFp) * (ISO_TW / 2)) >> FP_SHIFT;
     int32_t isoY = ((txFp + tyFp) * (ISO_TH / 2)) >> FP_SHIFT;
-    *sx = isoX - g->camX + centerX;
-    *sy = isoY - g->camY + centerY;
+    int z = get_zoom_ratio(g);
+    *sx = (((int)(isoX - g->camX)) * z) / 10 + centerX;
+    *sy = (((int)(isoY - g->camY)) * z) / 10 + centerY;
 }
 
 void game_screen_to_tile(const GameState *g, int sx, int sy, int32_t *txFp, int32_t *tyFp) {
     int centerX = EMP_VIEW_W >> 1;
     int centerY = EMP_VIEW_Y + (EMP_VIEW_H >> 1);
-    int wx = sx - centerX + g->camX;
-    int wy = sy - centerY + g->camY;
+    int z = get_zoom_ratio(g);
+    int wx = ((sx - centerX) * 10) / z + g->camX;
+    int wy = ((sy - centerY) * 10) / z + g->camY;
     int32_t sumFp = (wy * FP_ONE) / 6;
     int32_t diffFp = (wx * FP_ONE) / 12;
     int32_t tx = (sumFp + diffFp) / 2;
@@ -299,9 +307,20 @@ void game_init_menu(GameState *g) {
     MapBiome savedBiome = g->menuBiome < BIOME_COUNT ? g->menuBiome : BIOME_GRASS;
     uint8_t onlineOn = g->onlineEnabled;
     uint8_t onlineHost = g->onlineHostMode;
+    uint8_t savedZoom = (!g->stateInited || g->zoomLevel > 2) ? 1 : g->zoomLevel;
+    uint8_t savedEco = g->stateInited ? g->ecoPreset : ECO_MANUAL;
+    uint8_t savedMil = g->stateInited ? g->milStance : STANCE_AGGRESSIVE;
+    uint8_t savedAutoFarms = g->stateInited ? g->autoFarms : 1;
+    uint8_t savedAutoExplore = g->stateInited ? g->autoExplore : 0;
     LanSession savedLan = g->lan;
 
     memset(g, 0, sizeof(GameState));
+    g->stateInited = 1;
+    g->zoomLevel = savedZoom;
+    g->ecoPreset = savedEco;
+    g->milStance = savedMil;
+    g->autoFarms = savedAutoFarms;
+    g->autoExplore = savedAutoExplore;
     g->introDone = introDone;
     g->screen = introDone ? SCREEN_MENU : SCREEN_INTRO;
     g->introTimer = 0;
@@ -385,9 +404,20 @@ void game_start_match_full(GameState *g, CivId p1Civ, CivId p2Civ, MapType mapTy
     MapType mtype = (mapType < MAP_COUNT) ? mapType : MAP_PLAINS;
     uint8_t onlineOn = g->onlineEnabled;
     uint8_t onlineHost = g->onlineHostMode;
+    uint8_t savedZoom = (!g->stateInited || g->zoomLevel > 2) ? 1 : g->zoomLevel;
+    uint8_t savedEco = g->stateInited ? g->ecoPreset : ECO_MANUAL;
+    uint8_t savedMil = g->stateInited ? g->milStance : STANCE_AGGRESSIVE;
+    uint8_t savedAutoFarms = g->stateInited ? g->autoFarms : 1;
+    uint8_t savedAutoExplore = g->stateInited ? g->autoExplore : 0;
     LanSession savedLan = g->lan;
 
     memset(g, 0, sizeof(GameState));
+    g->stateInited = 1;
+    g->zoomLevel = savedZoom;
+    g->ecoPreset = savedEco;
+    g->milStance = savedMil;
+    g->autoFarms = savedAutoFarms;
+    g->autoExplore = savedAutoExplore;
     g->inMenu = 0;
     g->introDone = 1;
     g->screen = SCREEN_GAME;
@@ -559,12 +589,12 @@ void game_start_match_full(GameState *g, CivId p1Civ, CivId p2Civ, MapType mapTy
         setup_base(g, FACTION_AI2, ai2, 50, 50);
     }
 
-    music_set_mode(MUSIC_MODE_GAME);
+    music_set_mode(MUSIC_MODE_START);
     render_invalidate_minimap();
     update_fog_and_pop(g);
     game_center_on_tc(g);
     clamp_camera(g);
-    game_set_status(g, g->lan.state == LAN_PLAYING ? "LAN CONECTADO!" :
+    game_set_status(g, g->lan.state == LAN_PLAYING ? "MULTIJUGADOR OK!" :
                        (g->activeBiome == BIOME_SNOW ? "MAPA: NIEVE!" :
                        (g->activeBiome == BIOME_DESERT ? "MAPA: DESIERTO!" : "A CONQUISTAR!")));
 }
@@ -632,6 +662,398 @@ static int find_farm_at(const GameState *g, uint8_t owner, int tx, int ty) {
     return -1;
 }
 
+static uint8_t is_point_blocked_for(const GameState *g, const Unit *u, int32_t xFp, int32_t yFp, int allowBldIdx) {
+    int tx = xFp >> FP_SHIFT;
+    int ty = yFp >> FP_SHIFT;
+    if (tx < 0 || ty < 0 || tx >= MAP_SIZE || ty >= MAP_SIZE) return 1;
+    uint8_t tile = g->tiles[ty][tx];
+    if (UNIT_STATS[u->type].isNaval) {
+        if (tile != TILE_WATER) return 1;
+        return 0;
+    }
+    if (tile == TILE_WATER || tile == TILE_ROCK) return 1;
+
+    int32_t margin = 40;
+    for (int i = 0; i < MAX_BUILDINGS; i++) {
+        if (i == allowBldIdx) continue;
+        const Building *b = &g->buildings[i];
+        if (!b->active || b->type == BLD_FARM) continue;
+        int sz = BLD_STATS[b->type].size;
+        int32_t bx0 = b->tx * FP_ONE - margin;
+        int32_t by0 = b->ty * FP_ONE - margin;
+        int32_t bx1 = (b->tx + sz) * FP_ONE + margin;
+        int32_t by1 = (b->ty + sz) * FP_ONE + margin;
+        if (xFp >= bx0 && xFp <= bx1 && yFp >= by0 && yFp <= by1) return 1;
+    }
+    return 0;
+}
+
+static uint8_t is_adjacent_to_building(const Building *b, int32_t xFp, int32_t yFp) {
+    int sz = BLD_STATS[b->type].size;
+    int32_t bx0 = b->tx * FP_ONE - 180;
+    int32_t by0 = b->ty * FP_ONE - 180;
+    int32_t bx1 = (b->tx + sz) * FP_ONE + 180;
+    int32_t by1 = (b->ty + sz) * FP_ONE + 180;
+    return (xFp >= bx0 && xFp <= bx1 && yFp >= by0 && yFp <= by1) ? 1 : 0;
+}
+
+static void move_unit_with_collision(const GameState *g, Unit *u, int32_t targetXFp, int32_t targetYFp, int spd, int allowBldIdx) {
+    int32_t dx = targetXFp - u->xFp;
+    int32_t dy = targetYFp - u->yFp;
+    int32_t stepX = (dx > spd) ? spd : (dx < -spd ? -spd : dx);
+    int32_t stepY = (dy > spd) ? spd : (dy < -spd ? -spd : dy);
+    int32_t nx = u->xFp + stepX;
+    int32_t ny = u->yFp + stepY;
+
+    if (!is_point_blocked_for(g, u, nx, ny, allowBldIdx)) {
+        u->xFp = nx;
+        u->yFp = ny;
+        return;
+    }
+    if (stepX != 0 && !is_point_blocked_for(g, u, nx, u->yFp, allowBldIdx)) {
+        u->xFp = nx;
+        return;
+    }
+    if (stepY != 0 && !is_point_blocked_for(g, u, u->xFp, ny, allowBldIdx)) {
+        u->yFp = ny;
+        return;
+    }
+    static const int8_t sxDirs[6] = { 1, -1,  1, -1, 0,  0 };
+    static const int8_t syDirs[6] = { 1,  1, -1, -1, 1, -1 };
+    int32_t bestDist = 0x7FFFFFFF;
+    int32_t bestX = u->xFp, bestY = u->yFp;
+    for (int k = 0; k < 6; k++) {
+        int32_t cx = u->xFp + sxDirs[k] * spd;
+        int32_t cy = u->yFp + syDirs[k] * spd;
+        if (!is_point_blocked_for(g, u, cx, cy, allowBldIdx)) {
+            int d = distSqFp(cx, cy, targetXFp, targetYFp);
+            if (d < bestDist) {
+                bestDist = d;
+                bestX = cx;
+                bestY = cy;
+            }
+        }
+    }
+    if (bestDist < 0x7FFFFFFF) {
+        u->xFp = bestX;
+        u->yFp = bestY;
+    } else if (is_point_blocked_for(g, u, u->xFp, u->yFp, allowBldIdx)) {
+        for (int r = 1; r <= 3; r++) {
+            int32_t off = r * FP_ONE;
+            for (int k = 0; k < 4; k++) {
+                int32_t rx = u->xFp + ((k == 0) ? off : (k == 1 ? -off : 0));
+                int32_t ry = u->yFp + ((k == 2) ? off : (k == 3 ? -off : 0));
+                if (!is_point_blocked_for(g, u, rx, ry, -1)) {
+                    u->xFp = rx;
+                    u->yFp = ry;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+static void find_safe_unit_spawn(const GameState *g, int bIdx, UnitType ut, int32_t *outXFp, int32_t *outYFp) {
+    const Building *b = &g->buildings[bIdx];
+    int sz = BLD_STATS[b->type].size;
+    uint8_t naval = UNIT_STATS[ut].isNaval;
+    for (int r = 1; r <= 5; r++) {
+        for (int dy = -r; dy <= sz - 1 + r; dy++) {
+            for (int dx = -r; dx <= sz - 1 + r; dx++) {
+                if (dx >= 0 && dx < sz && dy >= 0 && dy < sz) continue;
+                int tx = b->tx + dx;
+                int ty = b->ty + dy;
+                if (tx < 1 || ty < 1 || tx >= MAP_SIZE - 1 || ty >= MAP_SIZE - 1) continue;
+                uint8_t t = g->tiles[ty][tx];
+                if (naval) {
+                    if (t == TILE_WATER) {
+                        *outXFp = tx * FP_ONE + (FP_ONE >> 1);
+                        *outYFp = ty * FP_ONE + (FP_ONE >> 1);
+                        return;
+                    }
+                } else if (t != TILE_WATER && t != TILE_ROCK) {
+                    uint8_t occ = 0;
+                    for (int k = 0; k < MAX_BUILDINGS; k++) {
+                        if (!g->buildings[k].active || g->buildings[k].type == BLD_FARM) continue;
+                        int bsz = BLD_STATS[g->buildings[k].type].size;
+                        if (tx >= g->buildings[k].tx && tx < g->buildings[k].tx + bsz &&
+                            ty >= g->buildings[k].ty && ty < g->buildings[k].ty + bsz) {
+                            occ = 1; break;
+                        }
+                    }
+                    if (!occ) {
+                        *outXFp = tx * FP_ONE + (FP_ONE >> 1);
+                        *outYFp = ty * FP_ONE + (FP_ONE >> 1);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    *outXFp = (b->tx + sz) * FP_ONE;
+    *outYFp = (b->ty + sz) * FP_ONE;
+}
+
+static void ungarrison_tc_units(GameState *g, int tcIdx) {
+    if (tcIdx < 0 || tcIdx >= MAX_BUILDINGS) return;
+    Building *tc = &g->buildings[tcIdx];
+    int ejected = 0;
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &g->units[i];
+        if (u->active && u->state == USTATE_GARRISON && u->targetEntity == (int16_t)(1000 + tcIdx)) {
+            int32_t sxFp, syFp;
+            find_safe_unit_spawn(g, tcIdx, (UnitType)u->type, &sxFp, &syFp);
+            u->xFp = sxFp + ((ejected & 3) - 1) * 48;
+            u->yFp = syFp + (((ejected >> 2) & 3) - 1) * 48;
+            u->state = USTATE_IDLE;
+            u->targetEntity = -1;
+            ejected++;
+        }
+    }
+    tc->garrisonCount = 0;
+}
+
+static void toggle_tc_bell(GameState *g, uint8_t actor, int tcIdx) {
+    if (tcIdx < 0 || tcIdx >= MAX_BUILDINGS || !g->buildings[tcIdx].active) return;
+    Building *tc = &g->buildings[tcIdx];
+    if (tc->owner != actor || tc->type != BLD_TC) return;
+    if (tc->garrisonCount > 0) {
+        ungarrison_tc_units(g, tcIdx);
+        if (actor == g->localFaction) {
+            music_play_sfx(SFX_ORDER);
+            game_set_status(g, "ALDEANOS FUERA CU");
+        }
+        return;
+    }
+    int32_t tcXFp = (tc->tx + 1) * FP_ONE;
+    int32_t tcYFp = (tc->ty + 1) * FP_ONE;
+    int maxR2 = 320 * 320;
+    int sent = 0;
+    for (int i = 0; i < MAX_UNITS && sent < 50; i++) {
+        Unit *u = &g->units[i];
+        if (!u->active || u->owner != actor || u->type != UNIT_VILLAGER) continue;
+        if (u->state == USTATE_GARRISON && u->targetEntity >= 1000) continue;
+        if (distSqFp(tcXFp, tcYFp, u->xFp, u->yFp) <= maxR2) {
+            u->state = USTATE_GARRISON;
+            u->targetEntity = (int16_t)tcIdx;
+            u->targetXFp = tcXFp;
+            u->targetYFp = tcYFp;
+            u->selected = 0;
+            sent++;
+        }
+    }
+    if (actor == g->localFaction) {
+        music_play_sfx(SFX_ORDER);
+        char msg[28];
+        snprintf(msg, sizeof(msg), sent > 0 ? "CAMPANA: %d ALDEANOS" : "SIN ALDEANOS CERCA", sent);
+        game_set_status(g, msg);
+    }
+}
+
+static void trigger_tc_emergency(GameState *g, uint8_t actor, int tcIdx) {
+    if (tcIdx < 0 || tcIdx >= MAX_BUILDINGS || !g->buildings[tcIdx].active) return;
+    Building *tc = &g->buildings[tcIdx];
+    if (tc->owner != actor || tc->type != BLD_TC) return;
+    int32_t tcXFp = (tc->tx + 1) * FP_ONE;
+    int32_t tcYFp = (tc->ty + 1) * FP_ONE;
+    int vSent = 0, mSent = 0;
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &g->units[i];
+        if (!u->active || u->owner != actor) continue;
+        if (u->type == UNIT_VILLAGER && vSent < 50 && !(u->state == USTATE_GARRISON && u->targetEntity >= 1000)) {
+            if (distSqFp(tcXFp, tcYFp, u->xFp, u->yFp) <= (320 * 320)) {
+                u->state = USTATE_GARRISON;
+                u->targetEntity = (int16_t)tcIdx;
+                u->targetXFp = tcXFp;
+                u->targetYFp = tcYFp;
+                u->selected = 0;
+                vSent++;
+            }
+        } else if (unit_is_military(u->type) && !UNIT_STATS[u->type].isNaval) {
+            u->state = USTATE_MOVE;
+            u->targetXFp = tcXFp + ((mSent & 3) - 1) * 160;
+            u->targetYFp = tcYFp + 320;
+            u->targetEntity = -1;
+            mSent++;
+        }
+    }
+    if (actor == g->localFaction) {
+        music_play_sfx(SFX_ATTACK);
+        game_set_status(g, "!EMERGENCIA EN CU!");
+    }
+}
+
+static uint8_t try_auto_farm_for_villager(GameState *g, Unit *u) {
+    if (!g->autoFarms || u->type != UNIT_VILLAGER) return 0;
+    if (g->factions[u->owner].wood < BLD_STATS[BLD_FARM].costWood) return 0;
+
+    int anchorX = -1, anchorY = -1;
+    int bestD = 0x7FFFFFFF;
+    for (int i = 0; i < MAX_BUILDINGS; i++) {
+        const Building *b = &g->buildings[i];
+        if (!b->active || b->owner != u->owner || !b->built) continue;
+        if (b->type != BLD_MILL && b->type != BLD_TC) continue;
+        int d = distSqFp(u->xFp, u->yFp, b->tx * FP_ONE, b->ty * FP_ONE);
+        if (b->type == BLD_MILL) d >>= 1;
+        if (d < bestD) { bestD = d; anchorX = b->tx; anchorY = b->ty; }
+    }
+    if (anchorX < 0) return 0;
+
+    for (int r = 1; r <= 4; r++) {
+        for (int dy = -r; dy <= r + 1; dy++) {
+            for (int dx = -r; dx <= r + 1; dx++) {
+                int fx = anchorX + dx;
+                int fy = anchorY + dy;
+                if (game_can_place_building(g, BLD_FARM, fx, fy)) {
+                    g->factions[u->owner].wood -= BLD_STATS[BLD_FARM].costWood;
+                    int bIdx = spawn_building(g, u->owner, BLD_FARM, fx, fy, 0);
+                    if (bIdx >= 0) {
+                        u->state = USTATE_BUILD;
+                        u->targetEntity = (int16_t)bIdx;
+                        u->targetXFp = fx * FP_ONE + (FP_ONE >> 1);
+                        u->targetYFp = fy * FP_ONE + (FP_ONE >> 1);
+                        return 1;
+                    }
+                    return 0;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+static uint8_t assign_villager_to_res(GameState *g, Unit *u, uint8_t wantType) {
+    if (wantType == 1) {
+        for (int i = 0; i < MAX_BUILDINGS; i++) {
+            const Building *fb = &g->buildings[i];
+            if (fb->active && fb->owner == u->owner && fb->built && fb->type == BLD_FARM && fb->foodLeft > 0) {
+                uint8_t taken = 0;
+                for (int k = 0; k < MAX_UNITS; k++) {
+                    if (g->units[k].active && g->units[k].owner == u->owner &&
+                        g->units[k].state == USTATE_GATHER && g->units[k].targetEntity == (int16_t)(2000 + i)) {
+                        taken = 1; break;
+                    }
+                }
+                if (!taken) {
+                    u->state = USTATE_GATHER;
+                    u->targetTx = fb->tx;
+                    u->targetTy = fb->ty;
+                    u->targetEntity = (int16_t)(2000 + i);
+                    u->targetXFp = fb->tx * FP_ONE + (FP_ONE >> 1);
+                    u->targetYFp = fb->ty * FP_ONE + (FP_ONE >> 1);
+                    return 1;
+                }
+            }
+        }
+    }
+
+    uint8_t tileWant = (wantType == 0) ? TILE_FOREST : (wantType == 1 ? TILE_BERRY : (wantType == 2 ? TILE_GOLD : TILE_STONE));
+    int ux = u->xFp >> FP_SHIFT, uy = u->yFp >> FP_SHIFT;
+    int bestX = -1, bestY = -1, bestD = 0x7FFFFFFF;
+    for (int y = 2; y < MAP_SIZE - 2; y++) {
+        for (int x = 2; x < MAP_SIZE - 2; x++) {
+            if (g->tiles[y][x] == tileWant && g->resLeft[y][x] > 0 && g->fog[y][x] > 0) {
+                int d = (x - ux) * (x - ux) + (y - uy) * (y - uy);
+                if (d < bestD) { bestD = d; bestX = x; bestY = y; }
+            }
+        }
+    }
+    if (bestX >= 0) {
+        u->state = USTATE_GATHER;
+        u->targetEntity = -1;
+        u->targetTx = (int16_t)bestX;
+        u->targetTy = (int16_t)bestY;
+        u->targetXFp = bestX * FP_ONE + (FP_ONE >> 1);
+        u->targetYFp = bestY * FP_ONE + (FP_ONE >> 1);
+        return 1;
+    }
+    if (wantType == 1) return try_auto_farm_for_villager(g, u);
+    return 0;
+}
+
+static void apply_eco_preset_now(GameState *g, uint8_t owner, uint8_t forceAll) {
+    static const uint8_t weights[ECO_COUNT][4] = {
+        { 0,  0,  0,  0},
+        {35, 35, 20, 10},
+        {50,  0, 50,  0},
+        {25, 55, 15,  5},
+        {55, 20, 20,  5},
+        {25, 25, 45,  5},
+        {25, 25, 15, 35},
+        {20, 30, 30, 20},
+        {35, 40, 25,  0},
+        {40, 20, 10, 30}
+    };
+    static const char *names[ECO_COUNT] = {
+        "ECON: MANUAL", "ECON: EQUILIBRADO", "ECON: MADERA/ORO", "ECON: COMIDA+",
+        "ECON: NAVAL/MAD.", "ECON: ORO+", "ECON: PIEDRA/CAST.", "ECON: MILITAR",
+        "ECON: ARQUEROS", "ECON: DEFENSA"
+    };
+    if (g->ecoPreset >= ECO_COUNT) g->ecoPreset = ECO_MANUAL;
+    if (forceAll && owner == g->localFaction) game_set_status(g, names[g->ecoPreset]);
+    if (g->ecoPreset == ECO_MANUAL) return;
+
+    int vils[MAX_UNITS];
+    int nVils = 0;
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &g->units[i];
+        if (!u->active || u->owner != owner || u->type != UNIT_VILLAGER) continue;
+        if (u->state == USTATE_GARRISON || u->state == USTATE_BUILD || u->state == USTATE_ATTACK) continue;
+        if (forceAll || u->state == USTATE_IDLE) {
+            vils[nVils++] = i;
+        }
+    }
+    if (nVils == 0) return;
+
+    for (int k = 0; k < nVils; k++) {
+        int pct = ((k * 100) / nVils);
+        int w0 = weights[g->ecoPreset][0];
+        int w1 = w0 + weights[g->ecoPreset][1];
+        int w2 = w1 + weights[g->ecoPreset][2];
+        uint8_t want = (pct < w0) ? 0 : (pct < w1 ? 1 : (pct < w2 ? 2 : 3));
+        if (!assign_villager_to_res(g, &g->units[vils[k]], want)) {
+            for (uint8_t alt = 0; alt < 4; alt++) {
+                if (assign_villager_to_res(g, &g->units[vils[k]], alt)) break;
+            }
+        }
+    }
+}
+
+static void step_auto_explore(GameState *g) {
+    if (!g->autoExplore) return;
+    for (int i = 0; i < MAX_UNITS; i++) {
+        Unit *u = &g->units[i];
+        if (!u->active || u->owner != g->localFaction || u->type != UNIT_SCOUT) continue;
+        if (u->state != USTATE_IDLE) continue;
+
+        int ux = u->xFp >> FP_SHIFT, uy = u->yFp >> FP_SHIFT;
+        int bestX = -1, bestY = -1, bestD = 0x7FFFFFFF;
+        for (int y = 4; y < MAP_SIZE - 4; y += 3) {
+            for (int x = 4; x < MAP_SIZE - 4; x += 3) {
+                if (g->fog[y][x] == 0 && g->tiles[y][x] != TILE_WATER && g->tiles[y][x] != TILE_ROCK) {
+                    int d = (x - ux) * (x - ux) + (y - uy) * (y - uy);
+                    if (d < bestD) { bestD = d; bestX = x; bestY = y; }
+                }
+            }
+        }
+        if (bestX < 0) {
+            for (int tryN = 0; tryN < 8; tryN++) {
+                int rx = 5 + (int)(nextRand() % (MAP_SIZE - 10));
+                int ry = 5 + (int)(nextRand() % (MAP_SIZE - 10));
+                if (g->tiles[ry][rx] != TILE_WATER && g->tiles[ry][rx] != TILE_ROCK) {
+                    bestX = rx; bestY = ry; break;
+                }
+            }
+        }
+        if (bestX >= 0) {
+            u->state = USTATE_MOVE;
+            u->targetXFp = bestX * FP_ONE + (FP_ONE >> 1);
+            u->targetYFp = bestY * FP_ONE + (FP_ONE >> 1);
+            u->targetEntity = -1;
+        }
+    }
+}
+
 static void queue_unit_for(GameState *g, uint8_t actor, int bIdx, UnitType uType) {
     if (bIdx < 0 || bIdx >= MAX_BUILDINGS || !g->buildings[bIdx].active) return;
     Building *b = &g->buildings[bIdx];
@@ -669,7 +1091,16 @@ static void queue_unit_for(GameState *g, uint8_t actor, int bIdx, UnitType uType
 static void queue_special_for(GameState *g, uint8_t actor, int bIdx, int code) {
     if (bIdx < 0 || bIdx >= MAX_BUILDINGS || !g->buildings[bIdx].active) return;
     Building *b = &g->buildings[bIdx];
-    if (b->owner != actor || b->queueType >= 0) return;
+    if (b->owner != actor) return;
+    if (code == 103) {
+        toggle_tc_bell(g, actor, bIdx);
+        return;
+    }
+    if (code == 104) {
+        trigger_tc_emergency(g, actor, bIdx);
+        return;
+    }
+    if (b->queueType >= 0) return;
     FactionState *f = &g->factions[b->owner];
 
     if (code == 100) {
@@ -712,8 +1143,9 @@ static void issue_order_for(GameState *g, uint8_t actor, int32_t txFp, int32_t t
 
     int enemyUnit = -1;
     for (int i = 0; i < MAX_UNITS; i++) {
-        if (g->units[i].active && g->units[i].owner != actor) {
-            if (distSqFp(txFp, tyFp, g->units[i].xFp, g->units[i].yFp) < (22 * 22)) {
+        if (g->units[i].active && g->units[i].owner != actor &&
+            !(g->units[i].state == USTATE_GARRISON && g->units[i].targetEntity >= 1000)) {
+            if (distSqFp(txFp, tyFp, g->units[i].xFp, g->units[i].yFp) < (24 * 24)) {
                 enemyUnit = i;
                 break;
             }
@@ -741,6 +1173,7 @@ static void issue_order_for(GameState *g, uint8_t actor, int32_t txFp, int32_t t
         if (ui < 0 || ui >= MAX_UNITS) continue;
         Unit *u = &g->units[ui];
         if (!u->active || u->owner != actor) continue;
+        if (u->state == USTATE_GARRISON && u->targetEntity >= 1000) continue;
         movedAny = 1;
         if (enemyUnit >= 0) {
             u->state = USTATE_ATTACK;
@@ -750,10 +1183,11 @@ static void issue_order_for(GameState *g, uint8_t actor, int32_t txFp, int32_t t
             u->targetEntity = (int16_t)(1000 + targetBld);
         } else if (u->type == UNIT_VILLAGER && targetBld >= 0 &&
                    g->buildings[targetBld].owner == actor && !g->buildings[targetBld].built) {
+            int bsz = BLD_STATS[g->buildings[targetBld].type].size;
             u->state = USTATE_BUILD;
             u->targetEntity = (int16_t)targetBld;
-            u->targetXFp = g->buildings[targetBld].tx * FP_ONE;
-            u->targetYFp = g->buildings[targetBld].ty * FP_ONE;
+            u->targetXFp = g->buildings[targetBld].tx * FP_ONE + ((bsz * FP_ONE) >> 1);
+            u->targetYFp = g->buildings[targetBld].ty * FP_ONE + ((bsz * FP_ONE) >> 1);
         } else if (u->type == UNIT_VILLAGER && targetBld >= 0 &&
                    g->buildings[targetBld].owner == actor && g->buildings[targetBld].built &&
                    g->buildings[targetBld].type == BLD_FARM && g->buildings[targetBld].foodLeft > 0) {
@@ -772,9 +1206,33 @@ static void issue_order_for(GameState *g, uint8_t actor, int32_t txFp, int32_t t
             u->targetYFp = ty * FP_ONE + (FP_ONE / 2);
         } else {
             (void)forceAttack;
+            int32_t destX = txFp, destY = tyFp;
+            if (unitCount > 1) {
+                destX += ((idx & 3) - 1) * 56;
+                destY += (((idx >> 2) & 3) - 1) * 56;
+            }
+            if (!UNIT_STATS[u->type].isNaval && (tile == TILE_WATER || tile == TILE_ROCK)) {
+                int bestX = -1, bestY = -1, bestD = 0x7FFFFFFF;
+                for (int r = 1; r <= 4; r++) {
+                    for (int dy = -r; dy <= r; dy++) {
+                        for (int dx = -r; dx <= r; dx++) {
+                            int nx = tx + dx, ny = ty + dy;
+                            if (nx >= 1 && ny >= 1 && nx < MAP_SIZE - 1 && ny < MAP_SIZE - 1 &&
+                                g->tiles[ny][nx] != TILE_WATER && g->tiles[ny][nx] != TILE_ROCK) {
+                                int d = dx * dx + dy * dy;
+                                if (d < bestD) { bestD = d; bestX = nx; bestY = ny; }
+                            }
+                        }
+                    }
+                }
+                if (bestX >= 0) {
+                    destX = bestX * FP_ONE + (FP_ONE >> 1);
+                    destY = bestY * FP_ONE + (FP_ONE >> 1);
+                }
+            }
             u->state = USTATE_MOVE;
-            u->targetXFp = txFp;
-            u->targetYFp = tyFp;
+            u->targetXFp = destX;
+            u->targetYFp = destY;
             u->targetEntity = -1;
         }
     }
@@ -848,14 +1306,15 @@ static void place_build_for(GameState *g, uint8_t actor, BuildingType bt, int tx
     f->stone -= BLD_STATS[bt].costStone;
     int bIdx = spawn_building(g, actor, bt, tx, ty, 0);
     if (bIdx >= 0) {
+        int bsz = BLD_STATS[bt].size;
         for (int idx = 0; idx < unitCount; idx++) {
             int ui = unitList[idx];
             if (ui >= 0 && ui < MAX_UNITS && g->units[ui].active &&
                 g->units[ui].owner == actor && g->units[ui].type == UNIT_VILLAGER) {
                 g->units[ui].state = USTATE_BUILD;
                 g->units[ui].targetEntity = (int16_t)bIdx;
-                g->units[ui].targetXFp = tx * FP_ONE;
-                g->units[ui].targetYFp = ty * FP_ONE;
+                g->units[ui].targetXFp = tx * FP_ONE + ((bsz * FP_ONE) >> 1);
+                g->units[ui].targetYFp = ty * FP_ONE + ((bsz * FP_ONE) >> 1);
             }
         }
         if (actor == g->localFaction) {
@@ -868,7 +1327,8 @@ static void place_build_for(GameState *g, uint8_t actor, BuildingType bt, int tx
 static int gather_selected_units(const GameState *g, uint8_t *outList) {
     int cnt = 0;
     for (int i = 0; i < MAX_UNITS && cnt < EMP_MAX_CMD_UNITS; i++) {
-        if (g->units[i].active && g->units[i].owner == g->localFaction && g->units[i].selected) {
+        if (g->units[i].active && g->units[i].owner == g->localFaction && g->units[i].selected &&
+            !(g->units[i].state == USTATE_GARRISON && g->units[i].targetEntity >= 1000)) {
             outList[cnt++] = (uint8_t)i;
         }
     }
@@ -972,7 +1432,9 @@ static void update_hover_label(GameState *g) {
     int tx = txFp >> FP_SHIFT, ty = tyFp >> FP_SHIFT;
 
     for (int i = 0; i < MAX_UNITS; i++) {
-        if (g->units[i].active && distSqFp(txFp, tyFp, g->units[i].xFp, g->units[i].yFp) < 200) {
+        if (g->units[i].active &&
+            !(g->units[i].state == USTATE_GARRISON && g->units[i].targetEntity >= 1000) &&
+            distSqFp(txFp, tyFp, g->units[i].xFp, g->units[i].yFp) < 200) {
             snprintf(g->hoverMsg, sizeof(g->hoverMsg), "%s", UNIT_STATS[g->units[i].type].name);
             return;
         }
@@ -1221,6 +1683,10 @@ uint8_t game_save_sd(GameState *g) {
     sv->touchActionMode = g->touchActionMode;
     sv->mapType = (uint8_t)g->menuMap;
     sv->activeBiome = (uint8_t)g->activeBiome;
+    sv->reserved[0] = (uint8_t)((g->ecoPreset & 0x0Fu) |
+                                ((g->milStance & 1u) << 4) |
+                                ((g->autoFarms ? 0u : 1u) << 5) |
+                                ((g->autoExplore & 1u) << 6));
     sv->mapSeed = g->mapSeed;
     sv->camX = (int32_t)g->camX;
     sv->camY = (int32_t)g->camY;
@@ -1309,8 +1775,11 @@ uint8_t game_load_sd(GameState *g) {
         return 0;
     }
 
+    uint8_t savedZoom = (!g->stateInited || g->zoomLevel > 2) ? 1 : g->zoomLevel;
     lan_close(&g->lan);
     memset(g, 0, sizeof(GameState));
+    g->stateInited = 1;
+    g->zoomLevel = savedZoom;
     g->introDone = 1;
     g->screen = SCREEN_GAME;
     g->hasSaveFile = 1;
@@ -1331,6 +1800,11 @@ uint8_t game_load_sd(GameState *g) {
     g->menuBiome = g->activeBiome;
     g->mapSeed = sv->mapSeed ? sv->mapSeed : 0x2468ACE1u;
     g->touchActionMode = sv->touchActionMode ? 1 : 0;
+    uint8_t r0 = sv->reserved[0];
+    g->ecoPreset = ((r0 & 0x0Fu) < ECO_COUNT) ? (r0 & 0x0Fu) : ECO_MANUAL;
+    g->milStance = (r0 >> 4) & 1u;
+    g->autoFarms = ((r0 >> 5) & 1u) ? 0 : 1;
+    g->autoExplore = (r0 >> 6) & 1u;
     g->camX = sv->camX;
     g->camY = sv->camY;
     g->frameCount = sv->frameCount;
@@ -1366,6 +1840,7 @@ uint8_t game_load_sd(GameState *g) {
         if (g->buildings[i].active && (g->buildings[i].owner >= 3 || g->buildings[i].type >= BLD_TYPE_COUNT)) {
             g->buildings[i].active = 0;
         }
+        if (g->buildings[i].garrisonCount > 50) g->buildings[i].garrisonCount = 50;
     }
 
     music_set_mode(MUSIC_MODE_GAME);
@@ -1378,6 +1853,7 @@ uint8_t game_load_sd(GameState *g) {
 static void execute_pause_action(GameState *g, uint8_t opt) {
     if (opt == 0) {
         g->paused = 0;
+        g->controlsOpen = 0;
         game_set_status(g, "REANUDADO");
     } else if (opt == 1) {
         if (g->lan.state == LAN_PLAYING) game_set_status(g, "NO EN MULTIJUG.");
@@ -1392,8 +1868,42 @@ static void execute_pause_action(GameState *g, uint8_t opt) {
         music_next_random();
         game_set_status(g, music_status_label());
     } else if (opt == 5) {
+        g->controlsOpen = 1;
+    } else if (opt == 6) {
         lan_close(&g->lan);
         game_init_menu(g);
+    }
+}
+
+static void execute_y_menu_option(GameState *g, int row, int dir) {
+    if (row == 0) {
+        g->autoExplore = !g->autoExplore;
+        game_set_status(g, g->autoExplore ? "AUTO-EXPLORAR ON" : "AUTO-EXPLORAR OFF");
+        if (g->autoExplore) step_auto_explore(g);
+    } else if (row == 1) {
+        g->ecoPreset = (uint8_t)((g->ecoPreset + ECO_COUNT + dir) % ECO_COUNT);
+        apply_eco_preset_now(g, g->localFaction, 1);
+    } else if (row == 2) {
+        g->autoFarms = !g->autoFarms;
+        game_set_status(g, g->autoFarms ? "AUTO-GRANJAS ON" : "AUTO-GRANJAS OFF");
+    } else if (row == 3) {
+        g->milStance = (g->milStance == STANCE_AGGRESSIVE) ? STANCE_CHILL : STANCE_AGGRESSIVE;
+        if (g->milStance == STANCE_CHILL) {
+            for (int i = 0; i < MAX_UNITS; i++) {
+                if (g->units[i].active && g->units[i].owner == g->localFaction &&
+                    unit_is_military(g->units[i].type) && g->units[i].state == USTATE_ATTACK) {
+                    g->units[i].state = USTATE_IDLE;
+                    g->units[i].targetEntity = -1;
+                }
+            }
+        }
+        game_set_status(g, g->milStance == STANCE_AGGRESSIVE ? "MILITAR: AGRESIVO" : "MILITAR: CHILL");
+    } else if (row == 4) {
+        g->yMenuOpen = 0;
+        game_center_on_tc(g);
+    } else if (row == 5) {
+        g->yMenuOpen = 0;
+        game_select_idle_villager(g);
     }
 }
 
@@ -1479,8 +1989,7 @@ static void handle_menu_screen(GameState *g, u32 down, touchPosition touch) {
             uint32_t seed = (g->menuMap == MAP_SEED && g->mapSeed) ? g->mapSeed : (0x2468ACE1u + (uint32_t)g->frameCount);
             g->localFaction = FACTION_PLAYER;
             g->rivalCount = 1;
-            uint8_t packedExtra = (uint8_t)((g->lan.peerCiv & 0x0Fu) | (((uint8_t)g->menuMap & 0x0Fu) << 4));
-            lan_host_send_start(&g->lan, (uint8_t)g->menuCiv, packedExtra, seed);
+            lan_host_send_start(&g->lan, (uint8_t)g->menuCiv, g->lan.peerCiv, (uint8_t)g->menuMap, seed);
             game_start_match_full(g, g->menuCiv, (CivId)g->lan.peerCiv, g->menuMap, seed);
         }
         return;
@@ -1555,7 +2064,8 @@ static void handle_point_action(GameState *g, int sx, int sy) {
     int hitU = -1;
     for (int i = 0; i < MAX_UNITS; i++) {
         if (g->units[i].active && g->units[i].owner == g->localFaction &&
-            distSqFp(txFp, tyFp, g->units[i].xFp, g->units[i].yFp) < 260) {
+            !(g->units[i].state == USTATE_GARRISON && g->units[i].targetEntity >= 1000) &&
+            distSqFp(txFp, tyFp, g->units[i].xFp, g->units[i].yFp) < 380) {
             hitU = i;
             break;
         }
@@ -1566,6 +2076,7 @@ static void handle_point_action(GameState *g, int sx, int sy) {
             int grpCnt = 0;
             for (int i = 0; i < MAX_UNITS; i++) {
                 if (g->units[i].active && g->units[i].owner == g->localFaction &&
+                    !(g->units[i].state == USTATE_GARRISON && g->units[i].targetEntity >= 1000) &&
                     distSqFp(g->units[hitU].xFp, g->units[hitU].yFp, g->units[i].xFp, g->units[i].yFp) < (72 * 72)) {
                     g->units[i].selected = 1;
                     grpCnt++;
@@ -1648,6 +2159,14 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
             }
             return;
         } else {
+            if (down & KEY_L) {
+                if (g->zoomLevel > 0) g->zoomLevel--;
+                game_set_status(g, g->zoomLevel == 0 ? "ZOOM: 70%" : (g->zoomLevel == 2 ? "ZOOM: 150%" : "ZOOM: 100%"));
+            }
+            if (down & KEY_R) {
+                if (g->zoomLevel < 2) g->zoomLevel++;
+                game_set_status(g, g->zoomLevel == 0 ? "ZOOM: 70%" : (g->zoomLevel == 2 ? "ZOOM: 150%" : "ZOOM: 100%"));
+            }
             int panSpeed = 12;
             if (absI(sticks.lx) > 24 || absI(sticks.ly) > 24) {
                 g->camX += (sticks.lx * 13) / 128;
@@ -1681,27 +2200,66 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
     if ((down & KEY_START) || ((down & KEY_TOUCH) && !g->paused && touch.px >= 428 && touch.py < EMP_TOPBAR_H)) {
         g->paused = !g->paused;
         g->pauseSel = 0;
+        g->controlsOpen = 0;
+        g->yMenuOpen = 0;
         game_set_status(g, g->paused ? "MENU PAUSA" : "REANUDADO");
         return;
     }
     if (g->paused) {
-        if (down & KEY_DUP)   g->pauseSel = (uint8_t)((g->pauseSel + 5) % 6);
-        if (down & KEY_DDOWN) g->pauseSel = (uint8_t)((g->pauseSel + 1) % 6);
-        if (down & KEY_B)     execute_pause_action(g, 0);
-        else if (down & KEY_A) execute_pause_action(g, g->pauseSel);
-        else if (down & KEY_TOUCH) {
-            if (touch.px >= 140 && touch.px <= 340 && touch.py >= 58 && touch.py < 58 + 6 * 24) {
-                int opt = (touch.py - 58) / 24;
-                if (opt >= 0 && opt < 6) {
-                    g->pauseSel = (uint8_t)opt;
-                    execute_pause_action(g, (uint8_t)opt);
+        if (g->controlsOpen) {
+            if (down & (KEY_A | KEY_B | KEY_TOUCH)) g->controlsOpen = 0;
+        } else {
+            if (down & KEY_DUP)   g->pauseSel = (uint8_t)((g->pauseSel + 6) % 7);
+            if (down & KEY_DDOWN) g->pauseSel = (uint8_t)((g->pauseSel + 1) % 7);
+            if (down & KEY_B)     execute_pause_action(g, 0);
+            else if (down & KEY_A) execute_pause_action(g, g->pauseSel);
+            else if (down & KEY_TOUCH) {
+                if (touch.px >= 140 && touch.px <= 340 && touch.py >= 46 && touch.py < 46 + 7 * 22) {
+                    int opt = (touch.py - 46) / 22;
+                    if (opt >= 0 && opt < 7) {
+                        g->pauseSel = (uint8_t)opt;
+                        execute_pause_action(g, (uint8_t)opt);
+                    }
                 }
             }
         }
         if (g->lan.state != LAN_PLAYING) return;
     }
 
-    if (down & KEY_Y) game_center_on_tc(g);
+    if (down & KEY_Y) {
+        g->yMenuOpen = !g->yMenuOpen;
+        g->yMenuSel = 0;
+        if (g->yMenuOpen) g->buildMenuOpen = 0;
+    }
+    if (g->yMenuOpen) {
+        if (down & KEY_DUP)    g->yMenuSel = (uint8_t)((g->yMenuSel + 5) % 6);
+        if (down & KEY_DDOWN)  g->yMenuSel = (uint8_t)((g->yMenuSel + 1) % 6);
+        if (down & KEY_DLEFT)  execute_y_menu_option(g, g->yMenuSel, -1);
+        if (down & KEY_DRIGHT) execute_y_menu_option(g, g->yMenuSel, 1);
+        if (down & KEY_A)      execute_y_menu_option(g, g->yMenuSel, 1);
+        if (down & KEY_B)      g->yMenuOpen = 0;
+        if (down & KEY_TOUCH) {
+            if (touch.px >= 120 && touch.px <= 360 && touch.py >= 64 && touch.py < 64 + 6 * 20) {
+                int r = (touch.py - 64) / 20;
+                g->yMenuSel = (uint8_t)r;
+                int dir = (touch.px < 240) ? -1 : 1;
+                execute_y_menu_option(g, r, dir);
+            } else if (!(touch.px >= 382 && touch.px < 429 && touch.py >= EMP_HUD_Y + 2 && touch.py <= EMP_HUD_Y + 19)) {
+                g->yMenuOpen = 0;
+            }
+        }
+        if (g->lan.state != LAN_PLAYING) return;
+    }
+
+    if (down & KEY_L) {
+        if (g->zoomLevel > 0) g->zoomLevel--;
+        game_set_status(g, g->zoomLevel == 0 ? "ZOOM: 70%" : (g->zoomLevel == 2 ? "ZOOM: 150%" : "ZOOM: 100%"));
+    }
+    if (down & KEY_R) {
+        if (g->zoomLevel < 2) g->zoomLevel++;
+        game_set_status(g, g->zoomLevel == 0 ? "ZOOM: 70%" : (g->zoomLevel == 2 ? "ZOOM: 150%" : "ZOOM: 100%"));
+    }
+
     if (down & KEY_X) {
         g->touchActionMode = !g->touchActionMode;
         game_set_status(g, g->touchActionMode ? "MODO: ATACAR" : "MODO: INTELIG.");
@@ -1713,6 +2271,7 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
     if (down & KEY_B) {
         g->buildPlaceType = -1;
         g->buildMenuOpen = 0;
+        g->yMenuOpen = 0;
         g->selectedBuilding = -1;
         for (int i = 0; i < MAX_UNITS; i++) g->units[i].selected = 0;
     }
@@ -1772,10 +2331,14 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                 g->touchActionMode = !g->touchActionMode;
                 game_set_status(g, g->touchActionMode ? "MODO: ATACAR" : "MODO: INTELIG.");
             } else if (touch.px >= 238 && touch.py >= EMP_HUD_Y + 2 && touch.py <= EMP_HUD_Y + 19) {
-                if (touch.px < 297) game_select_idle_villager(g);
-                else if (touch.px < 357) game_center_on_tc(g);
-                else if (touch.px < 417) g->buildMenuOpen = !g->buildMenuOpen;
-                else {
+                if (touch.px < 285) game_select_idle_villager(g);
+                else if (touch.px < 333) game_center_on_tc(g);
+                else if (touch.px < 381) g->buildMenuOpen = !g->buildMenuOpen;
+                else if (touch.px < 429) {
+                    g->yMenuOpen = !g->yMenuOpen;
+                    g->yMenuSel = 0;
+                    if (g->yMenuOpen) g->buildMenuOpen = 0;
+                } else {
                     g->touchActionMode = !g->touchActionMode;
                     game_set_status(g, g->touchActionMode ? "MODO: ATACAR" : "MODO: INTELIG.");
                 }
@@ -1797,33 +2360,38 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                         }
                     }
                 } else if (g->selectedBuilding >= 0 && g->buildings[g->selectedBuilding].active &&
-                           g->buildings[g->selectedBuilding].owner == g->localFaction &&
-                           touch.py <= EMP_HUD_Y + 43) {
-                    int idx = (touch.px >= 358) ? 1 : 0;
+                           g->buildings[g->selectedBuilding].owner == g->localFaction) {
+                    int col = (touch.px >= 358) ? 1 : 0;
+                    int row = (touch.py >= EMP_HUD_Y + 44) ? 1 : 0;
+                    int idx = row * 2 + col;
                     Building *sb = &g->buildings[g->selectedBuilding];
                     if (sb->type == BLD_TC) {
                         if (idx == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_VILLAGER);
-                        else dispatch_queue_special_local(g, g->selectedBuilding, 100);
-                    } else if (sb->type == BLD_BARRACKS) {
-                        if (idx == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_MILITIA);
-                        else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_SPEARMAN);
-                    } else if (sb->type == BLD_RANGE) {
-                        if (idx == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_ARCHER);
-                        else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_SKIRMISHER);
-                    } else if (sb->type == BLD_STABLE) {
-                        if (idx == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_SCOUT);
-                        else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_KNIGHT);
-                    } else if (sb->type == BLD_SIEGE) {
-                        if (idx == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_RAM);
-                        else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_MANGONEL);
-                    } else if (sb->type == BLD_DOCK) {
-                        if (idx == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_FISHING);
-                        else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_GALLEY);
-                    } else if (sb->type == BLD_CASTLE) {
-                        if (idx == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_UNIQUE);
-                    } else if (sb->type == BLD_BLACKSMITH) {
-                        if (idx == 0) dispatch_queue_special_local(g, g->selectedBuilding, 101);
-                        else dispatch_queue_special_local(g, g->selectedBuilding, 102);
+                        else if (idx == 1) dispatch_queue_special_local(g, g->selectedBuilding, 100);
+                        else if (idx == 2) dispatch_queue_special_local(g, g->selectedBuilding, 103);
+                        else if (idx == 3) dispatch_queue_special_local(g, g->selectedBuilding, 104);
+                    } else if (row == 0) {
+                        if (sb->type == BLD_BARRACKS) {
+                            if (col == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_MILITIA);
+                            else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_SPEARMAN);
+                        } else if (sb->type == BLD_RANGE) {
+                            if (col == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_ARCHER);
+                            else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_SKIRMISHER);
+                        } else if (sb->type == BLD_STABLE) {
+                            if (col == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_SCOUT);
+                            else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_KNIGHT);
+                        } else if (sb->type == BLD_SIEGE) {
+                            if (col == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_RAM);
+                            else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_MANGONEL);
+                        } else if (sb->type == BLD_DOCK) {
+                            if (col == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_FISHING);
+                            else dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_GALLEY);
+                        } else if (sb->type == BLD_CASTLE) {
+                            if (col == 0) dispatch_queue_unit_local(g, g->selectedBuilding, UNIT_UNIQUE);
+                        } else if (sb->type == BLD_BLACKSMITH) {
+                            if (col == 0) dispatch_queue_special_local(g, g->selectedBuilding, 101);
+                            else dispatch_queue_special_local(g, g->selectedBuilding, 102);
+                        }
                     }
                 }
             }
@@ -1873,6 +2441,7 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
             for (int i = 0; i < MAX_UNITS; i++) {
                 g->units[i].selected = 0;
                 if (!g->units[i].active || g->units[i].owner != g->localFaction) continue;
+                if (g->units[i].state == USTATE_GARRISON && g->units[i].targetEntity >= 1000) continue;
                 int sx, sy;
                 game_tile_to_screen(g, g->units[i].xFp, g->units[i].yFp, &sx, &sy);
                 if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) {
@@ -1922,21 +2491,27 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
         if (b->built && b->queueType >= 0) {
             b->queueTimer--;
             if (b->queueTimer <= 0) {
-                if (b->queueType == 100) {
-                    if (g->factions[b->owner].age < AGE_IMPERIAL) {
-                        g->factions[b->owner].age++;
-                        if (b->owner == g->localFaction) game_set_status(g, "NUEVA EDAD!");
+                if (b->queueType >= 100) {
+                    if (b->queueType == 100) {
+                        if (g->factions[b->owner].age < AGE_IMPERIAL) {
+                            g->factions[b->owner].age++;
+                            if (b->owner == g->localFaction) game_set_status(g, "NUEVA EDAD!");
+                        }
+                    } else if (b->queueType == 101) {
+                        g->factions[b->owner].atkUpgrade++;
+                    } else if (b->queueType == 102) {
+                        g->factions[b->owner].armUpgrade++;
                     }
-                } else if (b->queueType == 101) {
-                    g->factions[b->owner].atkUpgrade++;
-                } else if (b->queueType == 102) {
-                    g->factions[b->owner].armUpgrade++;
+                    if (b->owner == g->localFaction) {
+                        music_play_sfx(SFX_COMPLETE);
+                    }
                 } else {
-                    spawn_unit(g, b->owner, (UnitType)b->queueType,
-                               (b->tx + 1) * FP_ONE, (b->ty + BLD_STATS[b->type].size) * FP_ONE + 64);
-                }
-                if (b->owner == g->localFaction) {
-                    music_play_sfx(SFX_COMPLETE);
+                    int32_t sxFp, syFp;
+                    find_safe_unit_spawn(g, i, (UnitType)b->queueType, &sxFp, &syFp);
+                    spawn_unit(g, b->owner, (UnitType)b->queueType, sxFp, syFp);
+                    if (b->owner == g->localFaction) {
+                        music_play_sfx(SFX_ENTITY);
+                    }
                 }
                 b->queueType = -1;
             }
@@ -1945,11 +2520,13 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
             if (b->atkCooldown > 0) b->atkCooldown--;
             else {
                 int rngSq = (BLD_STATS[b->type].rangeFp >> 4) * (BLD_STATS[b->type].rangeFp >> 4);
+                int bAtk = BLD_STATS[b->type].atk + ((b->type == BLD_TC) ? ((b->garrisonCount + 3) / 4) : 0);
                 for (int u = 0; u < MAX_UNITS; u++) {
-                    if (g->units[u].active && g->units[u].owner != b->owner) {
+                    if (g->units[u].active && g->units[u].owner != b->owner &&
+                        !(g->units[u].state == USTATE_GARRISON && g->units[u].targetEntity >= 1000)) {
                         int d = distSqFp(b->tx * FP_ONE, b->ty * FP_ONE, g->units[u].xFp, g->units[u].yFp);
                         if (d <= rngSq) {
-                            spawn_projectile(g, b->owner, b->tx * FP_ONE, b->ty * FP_ONE, u, BLD_STATS[b->type].atk, 0);
+                            spawn_projectile(g, b->owner, b->tx * FP_ONE, b->ty * FP_ONE, u, bAtk, 0);
                             b->atkCooldown = 65;
                             break;
                         }
@@ -1964,17 +2541,50 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
         if (!u->active) continue;
         u->animTick++;
         if (u->cooldown > 0) u->cooldown--;
+
+        if (u->state == USTATE_GARRISON && u->targetEntity >= 1000) {
+            int tcIdx = u->targetEntity - 1000;
+            if (tcIdx < 0 || tcIdx >= MAX_BUILDINGS || !g->buildings[tcIdx].active) {
+                u->state = USTATE_IDLE;
+                u->targetEntity = -1;
+            }
+            continue;
+        }
+
         int spd = UNIT_STATS[u->type].speedFp;
 
-        if (unit_is_military(u->type) && (u->state == USTATE_IDLE || u->state == USTATE_MOVE) &&
-            ((g->frameCount + i) & 3) == 0 &&
-            (u->owner == g->localFaction || g->difficulty != DIFF_PEACEFUL)) {
-            int maxAggroSq = (u->state == USTATE_IDLE) ? (112 * 112) : (88 * 88);
-            int bestE = -1, bestD = maxAggroSq;
-            for (int e = 0; e < MAX_UNITS; e++) {
-                if (g->units[e].active && g->units[e].owner != u->owner) {
-                    int d = distSqFp(u->xFp, u->yFp, g->units[e].xFp, g->units[e].yFp);
-                    if (d < bestD) { bestD = d; bestE = e; }
+        uint8_t aggroAllowed = (u->owner == g->localFaction)
+                                   ? (g->milStance == STANCE_AGGRESSIVE)
+                                   : (g->difficulty != DIFF_PEACEFUL);
+        if (aggroAllowed && unit_is_military(u->type) && (u->state == USTATE_IDLE || u->state == USTATE_MOVE) &&
+            ((g->frameCount + i) & 3) == 0) {
+            int bestE = -1;
+            if (u->owner == g->localFaction) {
+                int bestIntrD = 0x7FFFFFFF;
+                for (int tb = 0; tb < MAX_BUILDINGS; tb++) {
+                    const Building *tc = &g->buildings[tb];
+                    if (!tc->active || tc->owner != u->owner || tc->type != BLD_TC) continue;
+                    int32_t cxFp = (tc->tx + 1) * FP_ONE;
+                    int32_t cyFp = (tc->ty + 1) * FP_ONE;
+                    for (int e = 0; e < MAX_UNITS; e++) {
+                        if (!g->units[e].active || g->units[e].owner == u->owner ||
+                            (g->units[e].state == USTATE_GARRISON && g->units[e].targetEntity >= 1000)) continue;
+                        if (distSqFp(cxFp, cyFp, g->units[e].xFp, g->units[e].yFp) <= (160 * 160)) {
+                            int d = distSqFp(u->xFp, u->yFp, g->units[e].xFp, g->units[e].yFp);
+                            if (d < bestIntrD) { bestIntrD = d; bestE = e; }
+                        }
+                    }
+                }
+            }
+            if (bestE < 0) {
+                int maxAggroSq = (u->state == USTATE_IDLE) ? (112 * 112) : (88 * 88);
+                int bestD = maxAggroSq;
+                for (int e = 0; e < MAX_UNITS; e++) {
+                    if (g->units[e].active && g->units[e].owner != u->owner &&
+                        !(g->units[e].state == USTATE_GARRISON && g->units[e].targetEntity >= 1000)) {
+                        int d = distSqFp(u->xFp, u->yFp, g->units[e].xFp, g->units[e].yFp);
+                        if (d < bestD) { bestD = d; bestE = e; }
+                    }
                 }
             }
             if (bestE >= 0) {
@@ -1995,7 +2605,8 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
             }
         }
 
-        if (u->state == USTATE_MOVE || u->state == USTATE_GATHER || u->state == USTATE_RETURN || u->state == USTATE_BUILD) {
+        if (u->state == USTATE_MOVE || u->state == USTATE_GATHER || u->state == USTATE_RETURN ||
+            u->state == USTATE_BUILD || u->state == USTATE_GARRISON) {
             int32_t dx = u->targetXFp - u->xFp;
             int32_t dy = u->targetYFp - u->yFp;
             int32_t isoDx = dx - dy;
@@ -2003,12 +2614,42 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
             else if (isoDx > 4) u->facingLeft = 0;
             int32_t adx = dx < 0 ? -dx : dx;
             int32_t ady = dy < 0 ? -dy : dy;
-            if (adx > spd || ady > spd) {
-                if (adx > spd) u->xFp += (dx > 0 ? spd : -spd); else u->xFp = u->targetXFp;
-                if (ady > spd) u->yFp += (dy > 0 ? spd : -spd); else u->yFp = u->targetYFp;
+
+            uint8_t arrived = (adx <= spd && ady <= spd) ? 1 : 0;
+            if (!arrived && u->state == USTATE_RETURN && u->targetEntity >= 0 && u->targetEntity < MAX_BUILDINGS &&
+                g->buildings[u->targetEntity].active && is_adjacent_to_building(&g->buildings[u->targetEntity], u->xFp, u->yFp)) {
+                arrived = 1;
+            } else if (!arrived && u->state == USTATE_BUILD && u->targetEntity >= 0 && u->targetEntity < MAX_BUILDINGS &&
+                       g->buildings[u->targetEntity].active && is_adjacent_to_building(&g->buildings[u->targetEntity], u->xFp, u->yFp)) {
+                arrived = 1;
+            } else if (!arrived && u->state == USTATE_GARRISON && u->targetEntity >= 0 && u->targetEntity < MAX_BUILDINGS &&
+                       g->buildings[u->targetEntity].active && is_adjacent_to_building(&g->buildings[u->targetEntity], u->xFp, u->yFp)) {
+                arrived = 1;
+            }
+
+            if (!arrived) {
+                int allowB = (u->state == USTATE_GATHER && u->targetEntity >= 2000) ? (u->targetEntity - 2000) : -1;
+                int32_t oldX = u->xFp, oldY = u->yFp;
+                move_unit_with_collision(g, u, u->targetXFp, u->targetYFp, spd, allowB);
+                if (u->state == USTATE_MOVE && u->xFp == oldX && u->yFp == oldY) {
+                    u->state = USTATE_IDLE;
+                }
             } else {
                 if (u->state == USTATE_MOVE) {
                     u->state = USTATE_IDLE;
+                } else if (u->state == USTATE_GARRISON) {
+                    int tcIdx = u->targetEntity;
+                    if (tcIdx < 0 || tcIdx >= MAX_BUILDINGS || !g->buildings[tcIdx].active ||
+                        g->buildings[tcIdx].garrisonCount >= 50) {
+                        u->state = USTATE_IDLE;
+                        u->targetEntity = -1;
+                    } else {
+                        g->buildings[tcIdx].garrisonCount++;
+                        u->targetEntity = (int16_t)(1000 + tcIdx);
+                        u->xFp = (g->buildings[tcIdx].tx + 1) * FP_ONE;
+                        u->yFp = (g->buildings[tcIdx].ty + 1) * FP_ONE;
+                        u->selected = 0;
+                    }
                 } else if (u->state == USTATE_GATHER) {
                     if (u->targetEntity >= 2000) {
                         int bIdx = u->targetEntity - 2000;
@@ -2016,7 +2657,9 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                             g->buildings[bIdx].type != BLD_FARM || !g->buildings[bIdx].built ||
                             g->buildings[bIdx].foodLeft <= 0) {
                             u->targetEntity = -1;
-                            u->state = USTATE_IDLE;
+                            if (u->owner != g->localFaction || !try_auto_farm_for_villager(g, u)) {
+                                u->state = USTATE_IDLE;
+                            }
                         } else if (u->cooldown == 0) {
                             Building *fb = &g->buildings[bIdx];
                             u->cooldown = has_mill_nearby(g, u->owner, fb->tx, fb->ty) ? 16 : 24;
@@ -2030,17 +2673,20 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                             if (u->carryAmt >= 12 || fb->foodLeft <= 0) {
                                 int drop = find_nearest_dropoff(g, u->owner, 1, u->xFp, u->yFp);
                                 if (drop >= 0) {
+                                    int dsz = BLD_STATS[g->buildings[drop].type].size;
                                     u->state = USTATE_RETURN;
                                     u->targetEntity = (int16_t)drop;
-                                    u->targetXFp = g->buildings[drop].tx * FP_ONE;
-                                    u->targetYFp = g->buildings[drop].ty * FP_ONE;
+                                    u->targetXFp = g->buildings[drop].tx * FP_ONE + ((dsz * FP_ONE) >> 1);
+                                    u->targetYFp = g->buildings[drop].ty * FP_ONE + ((dsz * FP_ONE) >> 1);
                                 } else {
                                     u->state = USTATE_IDLE;
                                 }
                             }
                         }
                     } else if (g->resLeft[u->targetTy][u->targetTx] == 0) {
-                        u->state = USTATE_IDLE;
+                        if (u->owner != g->localFaction || !try_auto_farm_for_villager(g, u)) {
+                            u->state = USTATE_IDLE;
+                        }
                     } else if (u->cooldown == 0) {
                         u->cooldown = 24;
                         uint8_t tile = g->tiles[u->targetTy][u->targetTx];
@@ -2055,10 +2701,11 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                         if (u->carryAmt >= 12 || g->resLeft[u->targetTy][u->targetTx] == 0) {
                             int drop = find_nearest_dropoff(g, u->owner, u->carryType, u->xFp, u->yFp);
                             if (drop >= 0) {
+                                int dsz = BLD_STATS[g->buildings[drop].type].size;
                                 u->state = USTATE_RETURN;
                                 u->targetEntity = (int16_t)drop;
-                                u->targetXFp = g->buildings[drop].tx * FP_ONE;
-                                u->targetYFp = g->buildings[drop].ty * FP_ONE;
+                                u->targetXFp = g->buildings[drop].tx * FP_ONE + ((dsz * FP_ONE) >> 1);
+                                u->targetYFp = g->buildings[drop].ty * FP_ONE + ((dsz * FP_ONE) >> 1);
                             } else {
                                 u->state = USTATE_IDLE;
                             }
@@ -2084,7 +2731,7 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                         u->targetEntity = -1;
                         u->targetXFp = u->targetTx * FP_ONE + FP_ONE / 2;
                         u->targetYFp = u->targetTy * FP_ONE + FP_ONE / 2;
-                    } else {
+                    } else if (u->owner != g->localFaction || !try_auto_farm_for_villager(g, u)) {
                         u->state = USTATE_IDLE;
                     }
                 } else if (u->state == USTATE_BUILD) {
@@ -2123,11 +2770,15 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
             if (u->targetEntity >= 1000 && u->targetEntity < 1000 + MAX_BUILDINGS) {
                 int bIdx = u->targetEntity - 1000;
                 if (g->buildings[bIdx].active) {
-                    txFp = g->buildings[bIdx].tx * FP_ONE;
-                    tyFp = g->buildings[bIdx].ty * FP_ONE;
+                    int bsz = BLD_STATS[g->buildings[bIdx].type].size;
+                    int32_t minX = g->buildings[bIdx].tx * FP_ONE, maxX = (g->buildings[bIdx].tx + bsz) * FP_ONE;
+                    int32_t minY = g->buildings[bIdx].ty * FP_ONE, maxY = (g->buildings[bIdx].ty + bsz) * FP_ONE;
+                    txFp = u->xFp < minX ? minX : (u->xFp > maxX ? maxX : u->xFp);
+                    tyFp = u->yFp < minY ? minY : (u->yFp > maxY ? maxY : u->yFp);
                     valid = 1;
                 }
-            } else if (u->targetEntity >= 0 && u->targetEntity < MAX_UNITS && g->units[u->targetEntity].active) {
+            } else if (u->targetEntity >= 0 && u->targetEntity < MAX_UNITS && g->units[u->targetEntity].active &&
+                       !(g->units[u->targetEntity].state == USTATE_GARRISON && g->units[u->targetEntity].targetEntity >= 1000)) {
                 txFp = g->units[u->targetEntity].xFp;
                 tyFp = g->units[u->targetEntity].yFp;
                 valid = 1;
@@ -2142,9 +2793,7 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                 int rngSq = (rng >> 4) * (rng >> 4) + 120;
                 int d = distSqFp(u->xFp, u->yFp, txFp, tyFp);
                 if (d > rngSq) {
-                    int32_t dx = txFp - u->xFp, dy = tyFp - u->yFp;
-                    u->xFp += (dx > 0 ? spd : (dx < 0 ? -spd : 0));
-                    u->yFp += (dy > 0 ? spd : (dy < 0 ? -spd : 0));
+                    move_unit_with_collision(g, u, txFp, tyFp, spd, -1);
                 } else if (u->cooldown == 0) {
                     u->cooldown = 34;
                     int dmg = UNIT_STATS[u->type].atk + g->factions[u->owner].atkUpgrade;
@@ -2155,6 +2804,9 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                             notify_under_attack(g);
                         }
                         if (g->buildings[bIdx].hp <= 0) {
+                            if (g->buildings[bIdx].type == BLD_TC) {
+                                ungarrison_tc_units(g, bIdx);
+                            }
                             g->buildings[bIdx].active = 0;
                             u->state = USTATE_IDLE;
                         }
@@ -2177,6 +2829,33 @@ void game_update(GameState *g, u32 down, u32 held, u32 up, touchPosition touch, 
                 }
             }
         }
+
+        if ((g->frameCount & 1) == (i & 1)) {
+            for (int j = i + 1; j < MAX_UNITS; j++) {
+                Unit *v = &g->units[j];
+                if (!v->active || (v->state == USTATE_GARRISON && v->targetEntity >= 1000)) continue;
+                int32_t sdx = v->xFp - u->xFp;
+                int32_t sdy = v->yFp - u->yFp;
+                int sd = (sdx >> 4) * (sdx >> 4) + (sdy >> 4) * (sdy >> 4);
+                if (sd < 80) {
+                    int32_t px = (sdx == 0 && sdy == 0) ? 10 : (sdx > 0 ? 8 : (sdx < 0 ? -8 : 0));
+                    int32_t py = (sdy > 0 ? 8 : (sdy < 0 ? -8 : 0));
+                    if (!is_point_blocked_for(g, u, u->xFp - px, u->yFp - py, -1)) {
+                        u->xFp -= px; u->yFp -= py;
+                    }
+                    if (!is_point_blocked_for(g, v, v->xFp + px, v->yFp + py, -1)) {
+                        v->xFp += px; v->yFp += py;
+                    }
+                }
+            }
+        }
+    }
+
+    if ((g->frameCount % 60) == 15 && g->ecoPreset != ECO_MANUAL) {
+        apply_eco_preset_now(g, g->localFaction, 0);
+    }
+    if ((g->frameCount & 31) == 0 && g->autoExplore) {
+        step_auto_explore(g);
     }
 
     if ((g->frameCount & 7) == 0) update_fog_and_pop(g);

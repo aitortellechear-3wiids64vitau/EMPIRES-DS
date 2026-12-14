@@ -46,6 +46,7 @@ typedef struct {
     uint8_t loaded;
     uint16_t width;
     uint16_t height;
+    uint16_t bottomTrim;
     u32 *pixels;     // A8B8G8R8 (0xFFBBGGRR)
     uint8_t *alpha;  // 1 = opaque, 0 = transparent
 } SDTexture;
