@@ -18,15 +18,15 @@
 #define MUSIC_STAGE_SAMPLES 16384u
 #define MP3_STREAM_CHUNK    8192u
 #define MAX_RAM_TRACK_BYTES (2u * 1024u * 1024u)
-#define MAX_TRACKS          8
+#define MAX_TRACKS          10
 #define SFX_COUNT           10
 #define SFX_MAX_SAMPLES     (MUSIC_STREAM_RATE * 2u)
 #define SFX_WIND_MAX_SAMPLES (MUSIC_STREAM_RATE * 6u)
 #define SFX_AMB_MAX_SAMPLES  (MUSIC_STREAM_RATE * 4u)
 
 static const char *TRACK_CANDIDATES[MAX_TRACKS] = {
-    "1.wav", "2.wav", "3.wav", "4.wav",
-    "1.mp3", "2.mp3", "3.mp3", "4.mp3"
+    "1.wav", "2.wav", "3.wav", "4.wav", "5.wav",
+    "1.mp3", "2.mp3", "3.mp3", "4.mp3", "5.mp3"
 };
 static const char *MUSIC_PREFIXES[4] = {
     "sd:/EMPDS/music/", "fat:/EMPDS/music/", "EMPDS/music/", "/EMPDS/music/"
@@ -459,7 +459,7 @@ static void open_active_track(void) {
         }
         gCurrentTrack = pick;
         path = gTrackPaths[pick];
-        isMp3 = (pick >= 4) ? 1 : 0;
+        isMp3 = (pick >= 5) ? 1 : 0;
     }
 
     FILE *f = fopen(path, "rb");
@@ -1170,7 +1170,7 @@ const char *music_status_label(void) {
     }
     if (gCurKind == TRACK_NONE && gWaitSamples > 0) return "ESPERA MUSICA";
 #ifndef HAVE_LIBMAD
-    if (gCurrentTrack >= 4) return "FALTA LIBMAD";
+    if (gCurrentTrack >= 5) return "FALTA LIBMAD";
 #endif
     if (gAudioFailCount >= 6) return "ERROR AUDIO SD";
     if (gCurrentTrack >= 0 && gCurrentTrack < MAX_TRACKS) return TRACK_CANDIDATES[gCurrentTrack];
