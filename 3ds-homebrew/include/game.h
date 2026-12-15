@@ -13,6 +13,7 @@
 #define MAX_UNITS 176
 #define MAX_BUILDINGS 80
 #define MAX_PROJ 64
+#define MAX_ANIMALS 36
 
 #define ISO_TW 24
 #define ISO_TH 12
@@ -160,6 +161,26 @@ typedef enum {
     ECO_BUILD,
     ECO_COUNT
 } EcoPreset;
+
+typedef enum {
+    ANIMAL_SHEEP = 0,
+    ANIMAL_COW,
+    ANIMAL_DEER,
+    ANIMAL_TYPE_COUNT
+} AnimalType;
+
+typedef struct {
+    uint8_t active;
+    uint8_t type;
+    uint8_t facingLeft;
+    uint8_t wanderTimer;
+    int16_t foodLeft;
+    int16_t animTick;
+    int32_t xFp;
+    int32_t yFp;
+    int32_t targetXFp;
+    int32_t targetYFp;
+} Animal;
 
 typedef struct {
     const char *name;
@@ -309,6 +330,7 @@ typedef struct GameState {
     uint8_t milStance;
     uint8_t zoomLevel;
     uint16_t attackSfxCd;
+    uint16_t animalSfxCd;
     int32_t lastAFrame;
 
     uint8_t tiles[MAP_SIZE][MAP_SIZE];
@@ -319,6 +341,7 @@ typedef struct GameState {
     Unit units[MAX_UNITS];
     Building buildings[MAX_BUILDINGS];
     Projectile proj[MAX_PROJ];
+    Animal animals[MAX_ANIMALS];
 
     int camX;
     int camY;
@@ -369,6 +392,9 @@ void game_select_idle_villager(GameState *g);
 void game_set_status(GameState *g, const char *msg);
 void game_apply_remote_cmd(GameState *g, uint8_t faction, const NetCmdPacket *cmd);
 uint8_t game_can_place_building(const GameState *g, BuildingType bt, int tx, int ty);
+uint8_t game_building_min_age(BuildingType bt);
+uint8_t game_unit_min_age(UnitType ut);
+uint8_t game_can_advance_age(const GameState *g, uint8_t owner, int *outFood, int *outGold, int *outBldHave, int *outBldNeed);
 uint8_t game_check_save_exists(void);
 uint8_t game_save_sd(GameState *g);
 uint8_t game_load_sd(GameState *g);

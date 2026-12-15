@@ -4,10 +4,16 @@
 #include <stdint.h>
 
 typedef enum {
-    SFX_ATTACK   = 0, // ux0:data/EMPDS/music/A.mp3 (or a.mp3 / .wav)
-    SFX_ORDER    = 1, // ux0:data/EMPDS/music/Y.mp3 (or y.mp3 / .wav)
-    SFX_COMPLETE = 2, // ux0:data/EMPDS/music/l.mp3 (building complete)
-    SFX_ENTITY   = 3  // ux0:data/EMPDS/music/e.mp3 (entity/unit ready)
+    SFX_ATTACK       = 0, // ux0:data/EMPDS/sfx/a.mp3 (o .wav)
+    SFX_ORDER        = 1, // ux0:data/EMPDS/sfx/y.mp3 (o .wav)
+    SFX_COMPLETE     = 2, // ux0:data/EMPDS/sfx/l.mp3 (o .wav)
+    SFX_ENTITY       = 3, // ux0:data/EMPDS/sfx/e.mp3 (o .wav)
+    SFX_SHEEP        = 4, // ux0:data/EMPDS/sfx/oveja.wav
+    SFX_COW          = 5, // ux0:data/EMPDS/sfx/vaca.wav
+    SFX_DEER         = 6, // ux0:data/EMPDS/sfx/ciervo.wav
+    SFX_AMBIENT_WIND = 7, // ux0:data/EMPDS/sfx/wind.wav (bucle)
+    SFX_AMBIENT_FR3  = 8, // ux0:data/EMPDS/sfx/fr3.wav (aleatorio, no junto a fr7)
+    SFX_AMBIENT_FR7  = 9  // ux0:data/EMPDS/sfx/fr7.wav (aleatorio, no junto a fr3)
 } SfxId;
 
 typedef enum {

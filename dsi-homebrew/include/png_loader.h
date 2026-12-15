@@ -48,14 +48,56 @@ typedef enum {
     TEX_ENV_GOLD,
     TEX_ENV_STONE,
     TEX_ENV_BERRY,
+    TEX_ANIMAL_SHEEP,
+    TEX_ANIMAL_COW,
+    TEX_ANIMAL_DEER,
+    TEX_TERRAIN_WATER,
+    TEX_TERRAIN_GRASS,
+    TEX_TERRAIN_SAND,
+    TEX_TERRAIN_SNOW,
+    TEX_TERRAIN_DIRT,
     TEX_SLOT_COUNT
 } TexSlot;
+
+typedef enum {
+    ICON_WOOD = 0,
+    ICON_FOOD,
+    ICON_GOLD,
+    ICON_STONE,
+    ICON_POP,
+    ICON_AGE,
+    ICON_ATK,
+    ICON_ARM,
+    ICON_BELL,
+    ICON_EMERGENCY,
+    ICON_IDLE_VIL,
+    ICON_TC,
+    ICON_BUILD,
+    ICON_ECO,
+    ICON_ATK_MODE,
+    ICON_SMART_MODE,
+    ICON_SCREEN,
+    ICON_ZOOM,
+    ICON_SLOT_COUNT
+} IconSlot;
+
+typedef struct {
+    uint8_t ready;
+    int16_t width;
+    int16_t height;
+    int16_t halfTw;
+    int16_t halfTh;
+    u16 *pixels;
+} IsoTileData;
 
 void textures_init(void);
 void textures_free(void);
 int textures_loaded_count(void);
+int icons_loaded_count(void);
 uint8_t textures_fat_ok(void);
 uint8_t textures_ensure_fat(void);
 const SDTexture *textures_get(TexSlot slot);
+const SDTexture *icons_get(IconSlot slot);
+const IsoTileData *textures_get_iso_tile(TexSlot terrainSlot, int halfTw, int halfTh, uint8_t fogState);
 
 #endif

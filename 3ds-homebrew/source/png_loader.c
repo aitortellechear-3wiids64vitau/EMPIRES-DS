@@ -41,11 +41,44 @@ static const char *TEX_FILENAMES[TEX_SLOT_COUNT] = {
     "roca.png",
     "oro.png",
     "piedra.png",
-    "bayas.png"
+    "bayas.png",
+    "oveja.png",
+    "vaca.png",
+    "ciervo.png",
+    "agua.png",
+    "cesped.png",
+    "arena.png",
+    "nieve.png",
+    "tierra.png"
+};
+
+static const char *ICON_FILENAMES[ICON_SLOT_COUNT] = {
+    "madera.png",
+    "comida.png",
+    "oro.png",
+    "piedra.png",
+    "poblacion.png",
+    "edad.png",
+    "ataque.png",
+    "armadura.png",
+    "campana.png",
+    "emergencia.png",
+    "aldeano_inactivo.png",
+    "cu_icono.png",
+    "obra.png",
+    "econ.png",
+    "modo_atacar.png",
+    "modo_intel.png",
+    "pantalla.png",
+    "zoom.png"
 };
 
 static SDTexture gTextures[TEX_SLOT_COUNT];
+static SDTexture gIcons[ICON_SLOT_COUNT];
+static IsoTileData gIsoNorm[5];
+static IsoTileData gIsoFog[5];
 static int gLoadedCount = 0;
+static int gIconsLoadedCount = 0;
 static uint8_t gFatOk = 1; // 3DS sdmc:/ is mounted by libctru startup
 
 typedef struct {
@@ -348,7 +381,7 @@ static void decode_row_rgba(const uint8_t *row, uint32_t pw, uint8_t bitDepth, u
     }
 }
 
-static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
+static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex, uint32_t maxDim) {
     static const uint8_t sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
     if (size < 33 || memcmp(data, sig, 8) != 0) return 0;
 
@@ -498,13 +531,13 @@ static int decode_png_to_tex(const uint8_t *data, size_t size, SDTexture *tex) {
     idat = NULL;
 
     uint32_t dw = w, dh = h;
-    if (w > TEX_MAX_DIM || h > TEX_MAX_DIM) {
+    if (w > maxDim || h > maxDim) {
         if (w >= h) {
-            dw = TEX_MAX_DIM;
-            dh = (h * TEX_MAX_DIM) / w;
+            dw = maxDim;
+            dh = (h * maxDim) / w;
         } else {
-            dh = TEX_MAX_DIM;
-            dw = (w * TEX_MAX_DIM) / h;
+            dh = maxDim;
+            dw = (w * maxDim) / h;
         }
         if (dw < 1) dw = 1;
         if (dh < 1) dh = 1;
@@ -558,11 +591,18 @@ fail:
 }
 
 static int gTexPrefixIdx = -1;
+static int gIconPrefixIdx = -1;
 
 static const char *TEX_PREFIXES[3] = {
     "sdmc:/EMPDS/textures/",
     "EMPDS/textures/",
     "/EMPDS/textures/"
+};
+
+static const char *ICON_PREFIXES[3] = {
+    "sdmc:/EMPDS/icons/",
+    "EMPDS/icons/",
+    "/EMPDS/icons/"
 };
 
 static void norm_png_name(const char *src, char *dst, size_t cap) {
@@ -610,31 +650,39 @@ static FILE *open_sd_dir_match(const char *dirPath, const char *target) {
     return res;
 }
 
-static FILE *open_sd_texture(const char *filename) {
+static FILE *open_sd_in_prefixes(const char **prefixes, int numPrefixes, int *cachedIdx, const char *filename) {
     char path[128];
-    if (gTexPrefixIdx >= 0 && gTexPrefixIdx < 3) {
-        snprintf(path, sizeof(path), "%s%s", TEX_PREFIXES[gTexPrefixIdx], filename);
+    if (*cachedIdx >= 0 && *cachedIdx < numPrefixes) {
+        snprintf(path, sizeof(path), "%s%s", prefixes[*cachedIdx], filename);
         FILE *f = fopen(path, "rb");
         if (f) return f;
-        f = open_sd_dir_match(TEX_PREFIXES[gTexPrefixIdx], filename);
+        f = open_sd_dir_match(prefixes[*cachedIdx], filename);
         if (f) return f;
     }
-    for (int i = 0; i < 3; i++) {
-        snprintf(path, sizeof(path), "%s%s", TEX_PREFIXES[i], filename);
+    for (int i = 0; i < numPrefixes; i++) {
+        snprintf(path, sizeof(path), "%s%s", prefixes[i], filename);
         FILE *f = fopen(path, "rb");
         if (f) {
-            gTexPrefixIdx = i;
+            *cachedIdx = i;
             return f;
         }
     }
-    for (int i = 0; i < 3; i++) {
-        FILE *f = open_sd_dir_match(TEX_PREFIXES[i], filename);
+    for (int i = 0; i < numPrefixes; i++) {
+        FILE *f = open_sd_dir_match(prefixes[i], filename);
         if (f) {
-            gTexPrefixIdx = i;
+            *cachedIdx = i;
             return f;
         }
     }
     return NULL;
+}
+
+static FILE *open_sd_texture(const char *filename) {
+    return open_sd_in_prefixes(TEX_PREFIXES, 3, &gTexPrefixIdx, filename);
+}
+
+static FILE *open_sd_icon(const char *filename) {
+    return open_sd_in_prefixes(ICON_PREFIXES, 3, &gIconPrefixIdx, filename);
 }
 
 static FILE *open_slot_texture(int slot) {
@@ -662,8 +710,32 @@ static FILE *open_slot_texture(int slot) {
         f = open_sd_texture("aserradero.png");
     } else if (slot == TEX_BLD_TC) {
         f = open_sd_texture("centro.png");
+    } else if (slot == TEX_TERRAIN_GRASS) {
+        f = open_sd_texture("pasto.png");
+        if (!f) f = open_sd_texture("hierba.png");
+    } else if (slot == TEX_TERRAIN_DIRT) {
+        f = open_sd_texture("camino.png");
     }
     return f;
+}
+
+static void load_png_file_into(FILE *f, SDTexture *tex, uint32_t maxDim, int *counter) {
+    if (!f) return;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz > 0 && (unsigned long)sz <= PNG_MAX_FILE_SIZE) {
+        uint8_t *buf = (uint8_t *)malloc((size_t)sz);
+        if (buf) {
+            if (fread(buf, 1, (size_t)sz, f) == (size_t)sz) {
+                if (decode_png_to_tex(buf, (size_t)sz, tex, maxDim)) {
+                    (*counter)++;
+                }
+            }
+            free(buf);
+        }
+    }
+    fclose(f);
 }
 
 uint8_t textures_ensure_fat(void) {
@@ -673,26 +745,17 @@ uint8_t textures_ensure_fat(void) {
 
 void textures_init(void) {
     memset(gTextures, 0, sizeof(gTextures));
+    memset(gIcons, 0, sizeof(gIcons));
+    memset(gIsoNorm, 0, sizeof(gIsoNorm));
+    memset(gIsoFog, 0, sizeof(gIsoFog));
     gLoadedCount = 0;
+    gIconsLoadedCount = 0;
 
     for (int i = 0; i < TEX_SLOT_COUNT; i++) {
-        FILE *f = open_slot_texture(i);
-        if (!f) continue;
-        fseek(f, 0, SEEK_END);
-        long sz = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (sz > 0 && (unsigned long)sz <= PNG_MAX_FILE_SIZE) {
-            uint8_t *buf = (uint8_t *)malloc((size_t)sz);
-            if (buf) {
-                if (fread(buf, 1, (size_t)sz, f) == (size_t)sz) {
-                    if (decode_png_to_tex(buf, (size_t)sz, &gTextures[i])) {
-                        gLoadedCount++;
-                    }
-                }
-                free(buf);
-            }
-        }
-        fclose(f);
+        load_png_file_into(open_slot_texture(i), &gTextures[i], TEX_MAX_DIM, &gLoadedCount);
+    }
+    for (int i = 0; i < ICON_SLOT_COUNT; i++) {
+        load_png_file_into(open_sd_icon(ICON_FILENAMES[i]), &gIcons[i], 24, &gIconsLoadedCount);
     }
 }
 
@@ -708,11 +771,33 @@ void textures_free(void) {
         }
         gTextures[i].loaded = 0;
     }
+    for (int i = 0; i < ICON_SLOT_COUNT; i++) {
+        if (gIcons[i].pixels) {
+            free(gIcons[i].pixels);
+            gIcons[i].pixels = NULL;
+        }
+        if (gIcons[i].alpha) {
+            free(gIcons[i].alpha);
+            gIcons[i].alpha = NULL;
+        }
+        gIcons[i].loaded = 0;
+    }
+    for (int i = 0; i < 5; i++) {
+        if (gIsoNorm[i].pixels) { free(gIsoNorm[i].pixels); gIsoNorm[i].pixels = NULL; }
+        if (gIsoFog[i].pixels)  { free(gIsoFog[i].pixels);  gIsoFog[i].pixels = NULL; }
+        gIsoNorm[i].ready = 0;
+        gIsoFog[i].ready = 0;
+    }
     gLoadedCount = 0;
+    gIconsLoadedCount = 0;
 }
 
 int textures_loaded_count(void) {
     return gLoadedCount;
+}
+
+int icons_loaded_count(void) {
+    return gIconsLoadedCount;
 }
 
 uint8_t textures_fat_ok(void) {
@@ -722,4 +807,66 @@ uint8_t textures_fat_ok(void) {
 const SDTexture *textures_get(TexSlot slot) {
     if ((int)slot < 0 || slot >= TEX_SLOT_COUNT) return NULL;
     return gTextures[slot].loaded ? &gTextures[slot] : NULL;
+}
+
+const SDTexture *icons_get(IconSlot slot) {
+    if ((int)slot < 0 || slot >= ICON_SLOT_COUNT) return NULL;
+    return gIcons[slot].loaded ? &gIcons[slot] : NULL;
+}
+
+const IsoTileData *textures_get_iso_tile(TexSlot terrainSlot, int halfTw, int halfTh, uint8_t fogState) {
+    int idx = (int)terrainSlot - (int)TEX_TERRAIN_WATER;
+    if (idx < 0 || idx >= 5 || halfTw <= 0 || halfTh <= 0) return NULL;
+    const SDTexture *src = textures_get(terrainSlot);
+    if (!src || !src->pixels || src->width == 0 || src->height == 0) return NULL;
+
+    IsoTileData *cache = (fogState == 1) ? &gIsoFog[idx] : &gIsoNorm[idx];
+    if (cache->ready && cache->halfTw == halfTw && cache->halfTh == halfTh && cache->pixels) {
+        return cache;
+    }
+
+    int w = halfTw * 2 + 1;
+    int th = halfTh * 2;
+    int h = th + 1;
+    u16 *buf = (u16 *)realloc(cache->pixels, (size_t)w * (size_t)h * sizeof(u16));
+    if (!buf) return NULL;
+    memset(buf, 0, (size_t)w * (size_t)h * sizeof(u16));
+
+    int sw = (int)src->width;
+    int sh = (int)src->height;
+    u16 fallbackCol = emp_rgb24(48, 86, 48);
+    if (src->alpha) {
+        for (int i = 0; i < sw * sh; i++) {
+            if (src->alpha[i]) { fallbackCol = src->pixels[i]; break; }
+        }
+    }
+
+    for (int dy = 0; dy <= th; dy++) {
+        int d = (dy <= halfTh) ? dy : (th - dy);
+        int span = (halfTw * d) / halfTh;
+        float ndy = (float)(dy - halfTh) / (float)halfTh;
+        for (int dx = -span; dx <= span; dx++) {
+            float ndx = (float)dx / (float)halfTw;
+            float u = 0.5f * (ndx + ndy + 1.0f);
+            float v = 0.5f * (ndy - ndx + 1.0f);
+            int sx = (int)(u * (float)sw);
+            int sy = (int)(v * (float)sh);
+            if (sx < 0) sx = 0;
+            if (sx >= sw) sx = sw - 1;
+            if (sy < 0) sy = 0;
+            if (sy >= sh) sy = sh - 1;
+            int sIdx = sy * sw + sx;
+            u16 c = (!src->alpha || src->alpha[sIdx]) ? src->pixels[sIdx] : fallbackCol;
+            if (fogState == 1) c = (u16)((c >> 1) & 0x7BEFu);
+            buf[dy * w + (halfTw + dx)] = c;
+        }
+    }
+
+    cache->pixels = buf;
+    cache->width = (int16_t)w;
+    cache->height = (int16_t)h;
+    cache->halfTw = (int16_t)halfTw;
+    cache->halfTh = (int16_t)halfTh;
+    cache->ready = 1;
+    return cache;
 }

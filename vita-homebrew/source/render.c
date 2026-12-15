@@ -147,6 +147,42 @@ static void draw_iso_diamond_outline_zoom(u32 *fb, int cx, int topY, int halfTw,
     }
 }
 
+static void blit_iso_tile(u32 *fb, int cx, int topY, const IsoTileData *iso) {
+    int halfTw = iso->halfTw;
+    int halfTh = iso->halfTh;
+    int th = halfTh * 2;
+    int w = iso->width;
+    if (th <= 0 || halfTh <= 0) return;
+    int dy0 = (topY < gClipY0) ? (gClipY0 - topY) : 0;
+    int dy1 = (topY + th >= gClipY1) ? (gClipY1 - 1 - topY) : th;
+    if (dy0 > dy1) return;
+
+    for (int dy = dy0; dy <= dy1; dy++) {
+        int d = (dy <= halfTh) ? dy : (th - dy);
+        int span = (halfTw * d) / halfTh;
+        int rx0 = cx - span;
+        int rx1 = cx + span;
+        if (rx1 < 0 || rx0 >= EMP_VITA_W) continue;
+        const u32 *srcRow = &iso->pixels[dy * w + halfTw];
+        u32 *dstRow = &fb[(topY + dy) * EMP_VITA_W + cx];
+        int dx0 = (rx0 < 0) ? -cx : -span;
+        int dx1 = (rx1 >= EMP_VITA_W) ? (EMP_VITA_W - 1 - cx) : span;
+        for (int dx = dx0; dx <= dx1; dx++) {
+            dstRow[dx] = srcRow[dx];
+        }
+    }
+}
+
+static TexSlot terrain_slot_for_tile(uint8_t t, uint8_t biome) {
+    if (t == TILE_WATER) return TEX_TERRAIN_WATER;
+    if (t == TILE_SAND)  return TEX_TERRAIN_SAND;
+    if (t == TILE_SNOW)  return TEX_TERRAIN_SNOW;
+    if (t == TILE_DIRT)  return TEX_TERRAIN_DIRT;
+    if (biome == BIOME_DESERT) return TEX_TERRAIN_SAND;
+    if (biome == BIOME_SNOW)   return TEX_TERRAIN_SNOW;
+    return TEX_TERRAIN_GRASS;
+}
+
 static u32 faction_color(uint8_t owner) {
     if (owner == FACTION_PLAYER) return C32(52, 152, 255);
     if (owner == FACTION_AI1) return C32(252, 60, 60);
@@ -221,6 +257,115 @@ static void blit_sd_texture_zoom(u32 *fb, const SDTexture *tex, int sx, int bott
     }
 }
 
+static void blit_tex_box(u32 *fb, const SDTexture *tex, int x, int y, int sz) {
+    if (!tex || !tex->loaded || !tex->pixels || tex->width == 0 || tex->height == 0 || sz <= 0) return;
+    int w = (int)tex->width;
+    int h = (int)tex->height;
+    for (int dy = 0; dy < sz; dy++) {
+        int sy = (dy * h) / sz;
+        const u32 *srcRow = &tex->pixels[sy * w];
+        const uint8_t *alphaRow = tex->alpha ? &tex->alpha[sy * w] : NULL;
+        for (int dx = 0; dx < sz; dx++) {
+            int sx = (dx * w) / sz;
+            if (alphaRow ? alphaRow[sx] : (srcRow[sx] != 0)) {
+                put_px(fb, x + dx, y + dy, srcRow[sx]);
+            }
+        }
+    }
+}
+
+static void draw_ui_icon(u32 *fb, int x, int y, int sz, IconSlot slot) {
+    const SDTexture *ic = icons_get(slot);
+    if (ic) {
+        blit_tex_box(fb, ic, x, y, sz);
+        return;
+    }
+    switch (slot) {
+        case ICON_WOOD:
+            fill_rect(fb, x, y + 1, sz, sz - 2, C32(156, 94, 44));
+            fill_rect(fb, x + sz - 2, y + 1, 2, sz - 2, C32(218, 162, 92));
+            break;
+        case ICON_FOOD:
+            fill_rect(fb, x + 1, y + 1, sz - 2, sz - 1, C32(235, 56, 62));
+            put_px(fb, x + (sz >> 1), y, C32(82, 224, 82));
+            break;
+        case ICON_GOLD:
+            fill_rect(fb, x + 1, y + 1, sz - 2, sz - 2, C32(255, 208, 42));
+            put_px(fb, x + 2, y + 2, C32(255, 250, 185));
+            break;
+        case ICON_STONE:
+            fill_rect(fb, x, y + 1, sz - 1, sz - 2, C32(168, 178, 192));
+            fill_rect(fb, x + 1, y + 1, 2, 2, C32(230, 238, 246));
+            break;
+        case ICON_POP:
+            fill_rect(fb, x + 1, y, sz - 2, 3, C32(240, 210, 170));
+            fill_rect(fb, x, y + 3, sz, sz - 3, C32(95, 225, 130));
+            break;
+        case ICON_AGE:
+            fill_rect(fb, x + 1, y + 2, sz - 2, sz - 2, C32(230, 186, 62));
+            fill_rect(fb, x + 1, y + 1, 2, 2, C32(255, 232, 120));
+            fill_rect(fb, x + sz - 3, y + 1, 2, 2, C32(255, 232, 120));
+            break;
+        case ICON_ATK:
+            for (int k = 0; k < sz - 1; k++) put_px(fb, x + k, y + sz - 1 - k, C32(225, 236, 248));
+            fill_rect(fb, x, y + sz - 3, 3, 2, C32(212, 154, 58));
+            break;
+        case ICON_ARM:
+            fill_rect(fb, x + 1, y, sz - 2, sz - 1, C32(130, 175, 228));
+            draw_rect(fb, x + 1, y, sz - 2, sz - 1, C32(225, 236, 248));
+            break;
+        case ICON_BELL:
+            fill_rect(fb, x + 1, y + 1, sz - 2, sz - 2, C32(248, 206, 68));
+            put_px(fb, x + (sz >> 1), y + sz - 1, C32(255, 240, 150));
+            break;
+        case ICON_EMERGENCY:
+            fill_rect(fb, x + 1, y + 1, sz - 2, sz - 2, C32(235, 52, 52));
+            fill_rect(fb, x + (sz >> 1), y + 2, 1, sz - 4, C32(255, 240, 140));
+            break;
+        case ICON_IDLE_VIL:
+            fill_rect(fb, x + 2, y + 1, 3, 3, C32(238, 205, 172));
+            fill_rect(fb, x + 1, y + 4, 5, 3, C32(64, 158, 245));
+            break;
+        case ICON_TC:
+            fill_rect(fb, x + 1, y + 2, sz - 2, sz - 2, C32(218, 202, 168));
+            fill_rect(fb, x, y + 1, sz, 2, C32(52, 148, 240));
+            break;
+        case ICON_BUILD:
+            fill_rect(fb, x + 1, y + 1, sz - 2, 3, C32(215, 175, 86));
+            fill_rect(fb, x + (sz >> 1), y + 3, 2, sz - 3, C32(168, 110, 56));
+            break;
+        case ICON_ECO:
+            fill_rect(fb, x + 1, y + 2, sz - 2, sz - 2, C32(62, 198, 108));
+            fill_rect(fb, x + 2, y + 1, 3, 2, C32(245, 212, 72));
+            break;
+        case ICON_ATK_MODE:
+            fill_rect(fb, x + 1, y + 1, sz - 2, sz - 2, C32(225, 62, 62));
+            put_px(fb, x + (sz >> 1), y + (sz >> 1), C32(255, 235, 120));
+            break;
+        case ICON_SMART_MODE:
+            fill_rect(fb, x + 1, y + 1, sz - 2, sz - 2, C32(68, 165, 240));
+            put_px(fb, x + (sz >> 1), y + (sz >> 1), C32(240, 250, 255));
+            break;
+        case ICON_SCREEN:
+            draw_rect(fb, x, y, sz, sz - 1, C32(130, 205, 255));
+            fill_rect(fb, x + 1, y + 2, sz - 2, 1, C32(240, 200, 88));
+            break;
+        case ICON_ZOOM:
+            draw_rect(fb, x, y, sz - 1, sz - 1, C32(145, 238, 185));
+            put_px(fb, x + sz - 1, y + sz - 1, C32(245, 210, 90));
+            break;
+        default:
+            fill_rect(fb, x + 1, y + 1, sz - 2, sz - 2, C32(180, 200, 225));
+            break;
+    }
+}
+
+static void draw_slot_mini_icon(u32 *fb, int x, int y, int sz, TexSlot texSlot, IconSlot fallback) {
+    const SDTexture *t = textures_get(texSlot);
+    if (t) blit_tex_box(fb, t, x, y, sz);
+    else draw_ui_icon(fb, x, y, sz, fallback);
+}
+
 static void draw_tree(u32 *fb, int sx, int sy, uint8_t fogState, uint8_t biome) {
     uint8_t isSnow = (biome == BIOME_SNOW);
     uint8_t isDesert = (biome == BIOME_DESERT);
@@ -247,6 +392,52 @@ static void draw_tree(u32 *fb, int sx, int sy, uint8_t fogState, uint8_t biome) 
     if (isSnow && fogState == 2) {
         put_px(fb, sx - 4, sy - 12, C32(240, 248, 255));
         put_px(fb, sx + 3, sy - 12, C32(240, 248, 255));
+    }
+}
+
+static void draw_animal_sprite(u32 *fb, const Animal *a, int sx, int sy, uint8_t fogState, int zNum) {
+    TexSlot slot = TEX_ANIMAL_SHEEP;
+    if (a->type == ANIMAL_COW) slot = TEX_ANIMAL_COW;
+    else if (a->type == ANIMAL_DEER) slot = TEX_ANIMAL_DEER;
+    const SDTexture *sdTex = textures_get(slot);
+    int step = ((a->animTick >> 4) & 1);
+    int dir = a->facingLeft ? -1 : 1;
+
+    fill_rect(fb, sx - 4, sy, 8, 2, C32(22, 30, 22));
+    if (sdTex) {
+        blit_sd_texture_zoom(fb, sdTex, sx, sy + step, 0, a->facingLeft, fogState, zNum);
+        return;
+    }
+
+    int bw = (a->type == ANIMAL_COW ? 11 : 8) * zNum / 10;
+    int bh = (a->type == ANIMAL_COW ? 6 : 5) * zNum / 10;
+    if (bw < 5) bw = 5;
+    if (bh < 3) bh = 3;
+
+    if (a->type == ANIMAL_SHEEP) {
+        u32 wool = fogState == 2 ? C32(246, 244, 232) : C32(126, 126, 118);
+        u32 head = fogState == 2 ? C32(52, 48, 54) : C32(28, 26, 30);
+        fill_rect(fb, sx - (bw >> 1), sy - bh - 2 + step, bw, bh, wool);
+        fill_rect(fb, sx + dir * ((bw >> 1) - 1) - 1, sy - bh - 1 + step, 3, 3, head);
+        fill_rect(fb, sx - 3, sy - 2, 1, 2, head);
+        fill_rect(fb, sx + 2, sy - 2, 1, 2, head);
+    } else if (a->type == ANIMAL_COW) {
+        u32 body = fogState == 2 ? C32(240, 236, 226) : C32(122, 120, 114);
+        u32 spot = fogState == 2 ? C32(64, 48, 38) : C32(34, 26, 20);
+        fill_rect(fb, sx - (bw >> 1), sy - bh - 3 + step, bw, bh, body);
+        fill_rect(fb, sx - 2, sy - bh - 2 + step, 4, 3, spot);
+        fill_rect(fb, sx + dir * ((bw >> 1)), sy - bh - 3 + step, 3, 4, spot);
+        fill_rect(fb, sx - 4, sy - 3, 2, 3, spot);
+        fill_rect(fb, sx + 2, sy - 3, 2, 3, spot);
+    } else {
+        u32 fur = fogState == 2 ? C32(184, 122, 64) : C32(94, 62, 32);
+        u32 horn = fogState == 2 ? C32(228, 204, 152) : C32(116, 102, 76);
+        fill_rect(fb, sx - (bw >> 1), sy - bh - 4 + step, bw, bh - 1, fur);
+        fill_rect(fb, sx + dir * ((bw >> 1) - 1), sy - bh - 7 + step, 2, 5, fur);
+        put_px(fb, sx + dir * (bw >> 1), sy - bh - 9 + step, horn);
+        put_px(fb, sx + dir * ((bw >> 1) + 1), sy - bh - 8 + step, horn);
+        fill_rect(fb, sx - 3, sy - 4, 1, 4, fur);
+        fill_rect(fb, sx + 2, sy - 4, 1, 4, fur);
     }
 }
 
@@ -414,6 +605,22 @@ static void draw_unit_sprite(u32 *fb, const Unit *u, int sx, int sy, int zNum) {
     }
 }
 
+static void draw_res_amount_badge(u32 *fb, int sx, int sy, int amt, u32 col) {
+    if (amt <= 0) return;
+    char nbuf[12];
+    snprintf(nbuf, sizeof(nbuf), "%d", amt);
+    int lw = (int)strlen(nbuf) * 6 + 4;
+    int lx = sx - (lw >> 1);
+    int ly = sy - 15;
+    if (lx < 1) lx = 1;
+    if (lx + lw >= EMP_VITA_W) lx = EMP_VITA_W - lw - 1;
+    if (ly < gClipY0 + 1) ly = sy + 2;
+    if (ly + 10 >= gClipY1) ly = gClipY1 - 11;
+    fill_rect(fb, lx, ly, lw, 9, C32(12, 18, 28));
+    draw_rect(fb, lx, ly, lw, 9, col);
+    draw_text(fb, lx + 2, ly + 1, nbuf, col);
+}
+
 static void draw_btn(u32 *fb, int x, int y, int w, int h, const char *label, u32 bg, u32 brd) {
     fill_rect(fb, x, y, w, h, bg);
     draw_rect(fb, x, y, w, h, brd);
@@ -425,6 +632,24 @@ static void draw_btn(u32 *fb, int x, int y, int w, int h, const char *label, u32
     }
     int maxChars = (w - 4) / 6;
     if (maxChars > 0) draw_text_max(fb, x + 3, y + ((h - 7) >> 1), label, maxChars, C32(245, 248, 255));
+}
+
+static void draw_icon_btn_2line(u32 *fb, int x, int y, int w, int h,
+                                TexSlot tSlot, IconSlot iSlot,
+                                const char *l1, const char *l2,
+                                u32 bg, u32 brd, u32 c1, u32 c2) {
+    fill_rect(fb, x, y, w, h, bg);
+    draw_rect(fb, x, y, w, h, brd);
+    if (w > 4 && h > 4) {
+        fill_rect(fb, x + 1, y + 1, w - 2, 1, C32(200, 215, 238));
+        fill_rect(fb, x + 1, y + h - 2, w - 2, 1, C32(12, 16, 26));
+    }
+    int isz = (h >= 21) ? 9 : 8;
+    draw_slot_mini_icon(fb, x + 2, y + 2, isz, tSlot, iSlot);
+    int maxC1 = (w - (isz + 5)) / 6;
+    if (maxC1 > 0 && l1 && l1[0]) draw_text_max(fb, x + isz + 4, y + 2, l1, maxC1, c1);
+    int maxC2 = (w - 4) / 6;
+    if (maxC2 > 0 && l2 && l2[0]) draw_text_max(fb, x + 2, y + h - 9, l2, maxC2, c2);
 }
 
 static void draw_controls_overlay(u32 *fb) {
@@ -453,28 +678,35 @@ static void draw_y_menu_overlay(const GameState *g, u32 *fb) {
         "SOLO MAD.", "CONSTR."
     };
     set_clip_y(0, EMP_VITA_H);
-    int ox = 110, oy = 38, ow = 260, oh = 166;
+    int ox = 110, oy = 32, ow = 260, oh = 172;
     fill_rect(fb, ox, oy, ow, oh, C32(14, 22, 36));
     draw_rect(fb, ox, oy, ow, oh, C32(110, 225, 145));
     draw_rect(fb, ox + 2, oy + 2, ow - 4, oh - 4, C32(58, 92, 138));
-    draw_text(fb, ox + 48, oy + 9, "OPCIONES RAPIDAS ([])", C32(145, 250, 165));
+    draw_ui_icon(fb, ox + 32, oy + 8, 9, ICON_ECO);
+    draw_text(fb, ox + 46, oy + 9, "OPCIONES RAPIDAS ([])", C32(145, 250, 165));
 
-    char rows[6][40];
+    char rows[7][40];
     snprintf(rows[0], sizeof(rows[0]), "AUTO-EXPLORAR: %s", g->autoExplore ? "SI" : "NO");
     snprintf(rows[1], sizeof(rows[1]), "ECON: < %s >", ECO_NAMES[g->ecoPreset % ECO_COUNT]);
     snprintf(rows[2], sizeof(rows[2]), "AUTO-GRANJAS: %s", g->autoFarms ? "SI (25M)" : "NO");
     snprintf(rows[3], sizeof(rows[3]), "POSTURA: %s", g->milStance == STANCE_CHILL ? "CHIL" : "AGRESIVO");
     snprintf(rows[4], sizeof(rows[4]), "IR AL CENTRO URBANO");
     snprintf(rows[5], sizeof(rows[5]), "SELEC. ALDEANO INACTIVO");
+    snprintf(rows[6], sizeof(rows[6]), "ZOOM: < %s >",
+             g->zoomLevel == 0 ? "70%" : (g->zoomLevel == 2 ? "150%" : "100%"));
 
-    for (int r = 0; r < 6; r++) {
-        int ry = 64 + r * 20;
+    static const IconSlot rowIcons[7] = {
+        ICON_ZOOM, ICON_ECO, ICON_FOOD, ICON_ATK_MODE, ICON_TC, ICON_IDLE_VIL, ICON_ZOOM
+    };
+    for (int r = 0; r < 7; r++) {
+        int ry = 56 + r * 18;
         uint8_t sel = (g->yMenuSel == r);
-        fill_rect(fb, 120, ry, 240, 17, sel ? C32(42, 82, 118) : C32(22, 34, 52));
-        draw_rect(fb, 120, ry, 240, 17, sel ? C32(135, 250, 165) : C32(66, 94, 132));
-        draw_text(fb, 128, ry + 5, rows[r], sel ? C32(255, 245, 170) : C32(205, 224, 242));
+        fill_rect(fb, 120, ry, 240, 16, sel ? C32(42, 82, 118) : C32(22, 34, 52));
+        draw_rect(fb, 120, ry, 240, 16, sel ? C32(135, 250, 165) : C32(66, 94, 132));
+        draw_ui_icon(fb, 124, ry + 4, 8, rowIcons[r]);
+        draw_text_max(fb, 136, ry + 5, rows[r], 35, sel ? C32(255, 245, 170) : C32(205, 224, 242));
     }
-    draw_text(fb, ox + 34, oy + 152, "PAD: CAMBIAR   O / []: CERRAR", C32(165, 195, 225));
+    draw_text(fb, ox + 34, oy + 157, "PAD: CAMBIAR   O / []: CERRAR", C32(165, 195, 225));
 }
 
 static void draw_pause_overlay(const GameState *g, u32 *fb) {
@@ -519,25 +751,6 @@ static void draw_pause_overlay(const GameState *g, u32 *fb) {
         draw_text(fb, 148, 210, g->statusMsg, C32(135, 250, 155));
     } else {
         draw_text(fb, 144, 210, "X:ELEGIR   O:VOLVER", C32(170, 190, 215));
-    }
-}
-
-static void draw_res_icon(u32 *fb, int x, int y, int kind) {
-    if (kind == 0) {
-        fill_rect(fb, x, y + 1, 6, 4, C32(145, 92, 48));
-        fill_rect(fb, x + 4, y + 1, 2, 4, C32(198, 148, 86));
-    } else if (kind == 1) {
-        fill_rect(fb, x + 1, y + 1, 4, 5, C32(220, 52, 58));
-        put_px(fb, x + 2, y, C32(72, 200, 72));
-    } else if (kind == 2) {
-        fill_rect(fb, x + 1, y + 1, 4, 4, C32(245, 200, 48));
-        put_px(fb, x + 2, y + 2, C32(255, 246, 170));
-    } else if (kind == 3) {
-        fill_rect(fb, x, y + 1, 5, 4, C32(160, 168, 178));
-        put_px(fb, x + 1, y + 2, C32(215, 222, 232));
-    } else {
-        fill_rect(fb, x + 1, y + 1, 4, 3, C32(105, 225, 130));
-        fill_rect(fb, x, y + 4, 6, 2, C32(70, 165, 95));
     }
 }
 
@@ -630,9 +843,9 @@ static void render_menu_screen(const GameState *g, u32 *fb) {
         }
         draw_btn(fb, 140, 188, 200, 38, "   TOCA PARA EMPEZAR", C32(36, 126, 68), C32(255, 218, 86));
         char info[48];
-        snprintf(info, sizeof(info), "UX0:OK   TEX:%d/%d   MUS:%s",
-                 textures_loaded_count(), TEX_SLOT_COUNT, music_status_label());
-        draw_text(fb, 134, 240, info, C32(135, 228, 185));
+        snprintf(info, sizeof(info), "UX0:OK  TEX:%d  ICO:%d  MUS:%s",
+                 textures_loaded_count(), icons_loaded_count(), music_status_label());
+        draw_text(fb, 116, 240, info, C32(135, 228, 185));
         return;
     }
 
@@ -672,7 +885,7 @@ static void render_menu_screen(const GameState *g, u32 *fb) {
     const char *tabNames[MENU_TAB_COUNT] = {"MAPA", "JUEGO", "PAIS", "ONLINE", "START"};
     for (int i = 0; i < MENU_TAB_COUNT; i++) {
         int y0 = 34 + i * 44;
-        uint8_t active = (g->menuTab == i);
+        uint8_t active = ((int)g->menuTab == i);
         u32 bg = (i == MENU_TAB_START) ? C32(36, 126, 68) : (active ? C32(48, 86, 146) : C32(24, 36, 58));
         u32 brd = (i == MENU_TAB_START) ? C32(125, 255, 160) : (active ? C32(255, 215, 86) : C32(78, 108, 152));
         draw_btn(fb, 12, y0, 136, 38, tabNames[i], bg, brd);
@@ -727,6 +940,40 @@ static void render_menu_screen(const GameState *g, u32 *fb) {
     }
 }
 
+static void format_unit_cost(const FactionState *f, UnitType uType, char *out, int outSz, uint8_t locked, uint8_t reqAge) {
+    if (locked) {
+        snprintf(out, (size_t)outSz, reqAge == AGE_FEUDAL ? "REQ:FEUDAL" : "REQ:CASTIL");
+        return;
+    }
+    int cf = UNIT_STATS[uType].costFood;
+    int cw = UNIT_STATS[uType].costWood;
+    int cg = UNIT_STATS[uType].costGold;
+    if (uType == UNIT_ARCHER || uType == UNIT_SKIRMISHER) {
+        cw = (cw * (100 - CIV_DEFS[f->civ].archDiscountPct)) / 100;
+        cg = (cg * (100 - CIV_DEFS[f->civ].archDiscountPct)) / 100;
+    }
+    cg = (cg * (100 - CIV_DEFS[f->civ].goldDiscountPct)) / 100;
+    if (cf > 0 && cg > 0) snprintf(out, (size_t)outSz, "%dC %dO", cf, cg);
+    else if (cw > 0 && cg > 0) snprintf(out, (size_t)outSz, "%dM %dO", cw, cg);
+    else if (cw > 0 && cf > 0) snprintf(out, (size_t)outSz, "%dM %dC", cw, cf);
+    else if (cf > 0) snprintf(out, (size_t)outSz, "%dC", cf);
+    else snprintf(out, (size_t)outSz, "%dM", cw);
+}
+
+static void draw_unit_prod_btn(u32 *fb, const FactionState *f, int x, int y, int w, int h,
+                               const char *label, UnitType ut, u32 bg, u32 brd) {
+    uint8_t reqAge = game_unit_min_age(ut);
+    uint8_t locked = ((uint8_t)f->age < reqAge);
+    char cost[20];
+    format_unit_cost(f, ut, cost, sizeof(cost), locked, reqAge);
+    u32 useBg = locked ? C32(26, 30, 38) : bg;
+    u32 useBrd = locked ? C32(135, 84, 72) : brd;
+    u32 c1 = locked ? C32(165, 160, 155) : C32(245, 248, 255);
+    u32 c2 = locked ? C32(248, 128, 112) : C32(255, 224, 128);
+    draw_icon_btn_2line(fb, x, y, w, h, (TexSlot)(TEX_UNIT_VILLAGER + ut), ICON_ATK,
+                        label, cost, useBg, useBrd, c1, c2);
+}
+
 void render_vita_frame(const GameState *g, u32 *fb) {
     if (g->inMenu) {
         render_menu_screen(g, fb);
@@ -741,32 +988,38 @@ void render_vita_frame(const GameState *g, u32 *fb) {
     const FactionState *f = &g->factions[g->localFaction];
     char buf[48];
 
-    draw_res_icon(fb, 3, 5, 0);
+    draw_ui_icon(fb, 2, 4, 8, ICON_WOOD);
     snprintf(buf, sizeof(buf), "%d", f->wood);
     draw_text(fb, 11, 5, buf, C32(235, 195, 135));
 
-    draw_res_icon(fb, 52, 5, 1);
+    draw_ui_icon(fb, 51, 4, 8, ICON_FOOD);
     snprintf(buf, sizeof(buf), "%d", f->food);
     draw_text(fb, 60, 5, buf, C32(255, 160, 160));
 
-    draw_res_icon(fb, 102, 5, 2);
+    draw_ui_icon(fb, 101, 4, 8, ICON_GOLD);
     snprintf(buf, sizeof(buf), "%d", f->gold);
     draw_text(fb, 110, 5, buf, C32(255, 225, 95));
 
-    draw_res_icon(fb, 150, 5, 3);
+    draw_ui_icon(fb, 149, 4, 8, ICON_STONE);
     snprintf(buf, sizeof(buf), "%d", f->stone);
     draw_text(fb, 158, 5, buf, C32(195, 208, 224));
 
-    draw_res_icon(fb, 198, 5, 4);
+    draw_ui_icon(fb, 197, 4, 8, ICON_POP);
     snprintf(buf, sizeof(buf), "%d/%d", f->pop, f->popCap);
     draw_text(fb, 206, 5, buf, C32(140, 235, 160));
 
     const char *ageShort[4] = {"ALTA", "FEUD", "CAST", "IMPE"};
+    draw_ui_icon(fb, 252, 4, 8, ICON_AGE);
     snprintf(buf, sizeof(buf), "%s %s", CIV_DEFS[f->civ].name, ageShort[f->age]);
-    draw_text_max(fb, 256, 5, buf, 14, C32(135, 215, 255));
+    draw_text_max(fb, 262, 5, buf, 12, C32(135, 215, 255));
 
-    snprintf(buf, sizeof(buf), "B:%d T:%d/%d", f->kills, textures_loaded_count(), TEX_SLOT_COUNT);
-    draw_text(fb, 344, 5, buf, C32(220, 228, 238));
+    draw_ui_icon(fb, 342, 4, 8, ICON_ATK);
+    snprintf(buf, sizeof(buf), "%d", f->atkUpgrade);
+    draw_text(fb, 352, 5, buf, C32(245, 185, 155));
+
+    draw_ui_icon(fb, 366, 4, 8, ICON_ARM);
+    snprintf(buf, sizeof(buf), "%d B:%d", f->armUpgrade, f->kills);
+    draw_text(fb, 376, 5, buf, C32(185, 215, 245));
 
     draw_btn(fb, 428, 1, 50, 15, "PAUSA", C32(55, 72, 102), C32(215, 175, 85));
 
@@ -819,41 +1072,47 @@ void render_vita_frame(const GameState *g, u32 *fb) {
             if (sx < -32 || sx >= EMP_VITA_W + 32) continue;
 
             uint8_t t = g->tiles[ty][tx];
-            int checker = (tx + ty) & 1;
-            u32 col = checker ? C32(72, 164, 56) : C32(62, 150, 48);
-            u32 brd = C32(52, 128, 42);
-            if (t == TILE_DIRT) {
-                col = C32(154, 126, 78); brd = C32(130, 104, 64);
-            } else if (t == TILE_SAND) {
-                col = checker ? C32(230, 200, 124) : C32(216, 186, 112);
-                brd = C32(188, 160, 96);
-            } else if (t == TILE_SNOW) {
-                col = checker ? C32(236, 246, 255) : C32(220, 234, 248);
-                brd = C32(184, 204, 228);
-            } else if (t == TILE_ROCK) {
-                col = C32(124, 118, 112);
-                brd = C32(82, 78, 74);
-            } else if (t == TILE_WATER) {
-                if (g->activeBiome == BIOME_SNOW) {
-                    col = (waterTick + tx + ty) & 1 ? C32(48, 138, 220) : C32(64, 156, 236);
-                    brd = C32(36, 110, 188);
-                } else {
-                    col = (waterTick + tx + ty) & 1 ? C32(34, 118, 212) : C32(46, 136, 230);
-                    brd = C32(26, 94, 178);
+            TexSlot tSlot = terrain_slot_for_tile(t, g->activeBiome);
+            const IsoTileData *iso = textures_get_iso_tile(tSlot, halfTw, halfTh, fog);
+            if (iso) {
+                blit_iso_tile(fb, sx, baseSy, iso);
+            } else {
+                int checker = (tx + ty) & 1;
+                u32 col = checker ? C32(72, 164, 56) : C32(62, 150, 48);
+                u32 brd = C32(52, 128, 42);
+                if (t == TILE_DIRT) {
+                    col = C32(154, 126, 78); brd = C32(130, 104, 64);
+                } else if (t == TILE_SAND) {
+                    col = checker ? C32(230, 200, 124) : C32(216, 186, 112);
+                    brd = C32(188, 160, 96);
+                } else if (t == TILE_SNOW) {
+                    col = checker ? C32(236, 246, 255) : C32(220, 234, 248);
+                    brd = C32(184, 204, 228);
+                } else if (t == TILE_ROCK) {
+                    col = C32(124, 118, 112);
+                    brd = C32(82, 78, 74);
+                } else if (t == TILE_WATER) {
+                    if (g->activeBiome == BIOME_SNOW) {
+                        col = (waterTick + tx + ty) & 1 ? C32(48, 138, 220) : C32(64, 156, 236);
+                        brd = C32(36, 110, 188);
+                    } else {
+                        col = (waterTick + tx + ty) & 1 ? C32(34, 118, 212) : C32(46, 136, 230);
+                        brd = C32(26, 94, 178);
+                    }
+                } else if (g->activeBiome == BIOME_DESERT) {
+                    col = checker ? C32(226, 194, 112) : C32(212, 180, 102);
+                    brd = C32(184, 154, 86);
+                } else if (g->activeBiome == BIOME_SNOW) {
+                    col = checker ? C32(224, 238, 252) : C32(208, 224, 242);
+                    brd = C32(174, 194, 218);
                 }
-            } else if (g->activeBiome == BIOME_DESERT) {
-                col = checker ? C32(226, 194, 112) : C32(212, 180, 102);
-                brd = C32(184, 154, 86);
-            } else if (g->activeBiome == BIOME_SNOW) {
-                col = checker ? C32(224, 238, 252) : C32(208, 224, 242);
-                brd = C32(174, 194, 218);
+                if (fog == 1) {
+                    col = emp_dim50(col);
+                    brd = emp_dim50(brd);
+                }
+                if (zNum == 10) draw_iso_diamond_fast(fb, sx, baseSy, col, brd);
+                else draw_iso_diamond_zoom(fb, sx, baseSy, halfTw, halfTh, col, brd);
             }
-            if (fog == 1) {
-                col = emp_dim50(col);
-                brd = emp_dim50(brd);
-            }
-            if (zNum == 10) draw_iso_diamond_fast(fb, sx, baseSy, col, brd);
-            else draw_iso_diamond_zoom(fb, sx, baseSy, halfTw, halfTh, col, brd);
 
             int groundY = baseSy + halfTh;
             if (t == TILE_FOREST) {
@@ -906,6 +1165,19 @@ void render_vita_frame(const GameState *g, u32 *fb) {
         draw_building_sprite(fb, b, sx, sy, g->frameCount, zNum);
     }
 
+    for (int i = 0; i < MAX_ANIMALS; i++) {
+        const Animal *a = &g->animals[i];
+        if (!a->active || a->foodLeft <= 0) continue;
+        int ax = a->xFp >> FP_SHIFT, ay = a->yFp >> FP_SHIFT;
+        if (ax < 0 || ax >= MAP_SIZE || ay < 0 || ay >= MAP_SIZE) continue;
+        uint8_t fog = g->fog[ay][ax];
+        if (fog == 0) continue;
+        int sx, sy;
+        game_tile_to_screen(g, a->xFp, a->yFp, &sx, &sy);
+        if (sx < -32 || sx >= EMP_VITA_W + 32 || sy < EMP_VIEW_Y - 32 || sy >= EMP_HUD_Y + 32) continue;
+        draw_animal_sprite(fb, a, sx, sy, fog, zNum);
+    }
+
     for (int i = 0; i < MAX_UNITS; i++) {
         const Unit *u = &g->units[i];
         if (!u->active) continue;
@@ -925,6 +1197,85 @@ void render_vita_frame(const GameState *g, u32 *fb) {
         game_tile_to_screen(g, p->xFp, p->yFp, &sx, &sy);
         if (p->isStone) fill_rect(fb, sx - 1, sy - 6, 3, 3, C32(190, 195, 205));
         else fill_rect(fb, sx - 1, sy - 6, 2, 2, C32(255, 240, 130));
+    }
+
+    // Remaining resource counters over hovered or actively gathered tiles, farms, and animals
+    if (!g->paused && !g->yMenuOpen) {
+        int32_t hTxFp, hTyFp;
+        game_screen_to_tile(g, g->cursorX, g->cursorY, &hTxFp, &hTyFp);
+        int htx = hTxFp >> FP_SHIFT, hty = hTyFp >> FP_SHIFT;
+
+        uint8_t farmShown[MAX_BUILDINGS];
+        uint8_t animalShown[MAX_ANIMALS];
+        int tileShownX[12], tileShownY[12];
+        int tileShownCnt = 0;
+        memset(farmShown, 0, sizeof(farmShown));
+        memset(animalShown, 0, sizeof(animalShown));
+
+        for (int i = 0; i < MAX_UNITS; i++) {
+            const Unit *u = &g->units[i];
+            if (!u->active || u->type != UNIT_VILLAGER || u->state != USTATE_GATHER) continue;
+            if (u->targetEntity >= 3000) {
+                int aIdx = u->targetEntity - 3000;
+                if (aIdx >= 0 && aIdx < MAX_ANIMALS && g->animals[aIdx].active &&
+                    g->animals[aIdx].foodLeft > 0 && !animalShown[aIdx]) {
+                    int ax = g->animals[aIdx].xFp >> FP_SHIFT, ay = g->animals[aIdx].yFp >> FP_SHIFT;
+                    if (g->fog[ay][ax] > 0) {
+                        int sx, sy;
+                        game_tile_to_screen(g, g->animals[aIdx].xFp, g->animals[aIdx].yFp, &sx, &sy);
+                        draw_res_amount_badge(fb, sx, sy, g->animals[aIdx].foodLeft, C32(255, 190, 130));
+                        animalShown[aIdx] = 1;
+                    }
+                }
+            } else if (u->targetEntity >= 1000) {
+                int bIdx = u->targetEntity - 1000;
+                if (bIdx >= 0 && bIdx < MAX_BUILDINGS && g->buildings[bIdx].active &&
+                    g->buildings[bIdx].type == BLD_FARM && g->buildings[bIdx].foodLeft > 0 && !farmShown[bIdx]) {
+                    int sz = BLD_STATS[BLD_FARM].size;
+                    int sx, sy;
+                    game_tile_to_screen(g, g->buildings[bIdx].tx * FP_ONE + ((sz * FP_ONE) >> 1),
+                                        g->buildings[bIdx].ty * FP_ONE + ((sz * FP_ONE) >> 1), &sx, &sy);
+                    draw_res_amount_badge(fb, sx, sy, g->buildings[bIdx].foodLeft, C32(255, 224, 115));
+                    farmShown[bIdx] = 1;
+                }
+            } else {
+                int rtx = u->targetTx, rty = u->targetTy;
+                if (rtx >= 0 && rtx < MAP_SIZE && rty >= 0 && rty < MAP_SIZE &&
+                    g->fog[rty][rtx] > 0 && g->resLeft[rty][rtx] > 0) {
+                    uint8_t dup = 0;
+                    for (int k = 0; k < tileShownCnt; k++) {
+                        if (tileShownX[k] == rtx && tileShownY[k] == rty) { dup = 1; break; }
+                    }
+                    if (!dup && tileShownCnt < 12) {
+                        tileShownX[tileShownCnt] = rtx;
+                        tileShownY[tileShownCnt++] = rty;
+                        int sx, sy;
+                        game_tile_to_screen(g, rtx * FP_ONE + (FP_ONE >> 1), rty * FP_ONE + (FP_ONE >> 1), &sx, &sy);
+                        uint8_t rt = g->tiles[rty][rtx];
+                        u32 rc = (rt == TILE_GOLD) ? C32(255, 228, 72) :
+                                 (rt == TILE_STONE ? C32(215, 224, 238) :
+                                 (rt == TILE_BERRY ? C32(255, 130, 145) : C32(135, 245, 130)));
+                        draw_res_amount_badge(fb, sx, sy, (int)g->resLeft[rty][rtx], rc);
+                    }
+                }
+            }
+        }
+
+        if (htx >= 0 && htx < MAP_SIZE && hty >= 0 && hty < MAP_SIZE && g->fog[hty][htx] > 0 && g->resLeft[hty][htx] > 0) {
+            uint8_t dup = 0;
+            for (int k = 0; k < tileShownCnt; k++) {
+                if (tileShownX[k] == htx && tileShownY[k] == hty) { dup = 1; break; }
+            }
+            if (!dup) {
+                int sx, sy;
+                game_tile_to_screen(g, htx * FP_ONE + (FP_ONE >> 1), hty * FP_ONE + (FP_ONE >> 1), &sx, &sy);
+                uint8_t rt = g->tiles[hty][htx];
+                u32 rc = (rt == TILE_GOLD) ? C32(255, 228, 72) :
+                         (rt == TILE_STONE ? C32(215, 224, 238) :
+                         (rt == TILE_BERRY ? C32(255, 130, 145) : C32(135, 245, 130)));
+                draw_res_amount_badge(fb, sx, sy, (int)g->resLeft[hty][htx], rc);
+            }
+        }
     }
 
     if (!g->paused && g->buildPlaceType >= 0 && g->buildPlaceType < BLD_TYPE_COUNT) {
@@ -949,8 +1300,12 @@ void render_vita_frame(const GameState *g, u32 *fb) {
         int gw = (sz * 12 * zNum) / 10, gh = (14 * zNum) / 10;
         draw_rect(fb, csx - (gw >> 1), csy - gh, gw, gh, brdC);
 
-        char prevLbl[32];
-        snprintf(prevLbl, sizeof(prevLbl), "%s M:%d", BLD_STATS[bt].name, BLD_STATS[bt].costWood);
+        char prevLbl[36];
+        if (BLD_STATS[bt].costStone > 0) {
+            snprintf(prevLbl, sizeof(prevLbl), "%s %dM %dP", BLD_STATS[bt].name, BLD_STATS[bt].costWood, BLD_STATS[bt].costStone);
+        } else {
+            snprintf(prevLbl, sizeof(prevLbl), "%s %dM", BLD_STATS[bt].name, BLD_STATS[bt].costWood);
+        }
         int lw = (int)strlen(prevLbl) * 6 + 6;
         int lx = csx - (lw >> 1), ly = csy - gh - 14;
         if (lx < 2) lx = 2;
@@ -1046,9 +1401,12 @@ void render_vita_frame(const GameState *g, u32 *fb) {
 
     if (g->selectedBuilding >= 0 && g->buildings[g->selectedBuilding].active) {
         const Building *sb = &g->buildings[g->selectedBuilding];
-        draw_text(fb, 75, EMP_HUD_Y + 6, BLD_STATS[sb->type].name, C32(255, 230, 120));
+        draw_slot_mini_icon(fb, 74, EMP_HUD_Y + 5, 9, (TexSlot)(TEX_BLD_TC + sb->type), ICON_TC);
+        draw_text_max(fb, 86, EMP_HUD_Y + 6, BLD_STATS[sb->type].name, 22, C32(255, 230, 120));
         if (sb->type == BLD_TC) {
             snprintf(buf, sizeof(buf), "HP:%d/%d G:%d/50", sb->hp, sb->maxHp, sb->garrisonCount);
+        } else if (sb->type == BLD_FARM && sb->built) {
+            snprintf(buf, sizeof(buf), "COM:%d  HP:%d/%d", sb->foodLeft, sb->hp, sb->maxHp);
         } else {
             snprintf(buf, sizeof(buf), "HP: %d/%d", sb->hp, sb->maxHp);
         }
@@ -1076,9 +1434,14 @@ void render_vita_frame(const GameState *g, u32 *fb) {
                 if (firstU < 0) firstU = i;
             }
         }
+        if (firstU >= 0) {
+            draw_slot_mini_icon(fb, 74, EMP_HUD_Y + 5, 9, (TexSlot)(TEX_UNIT_VILLAGER + g->units[firstU].type), ICON_POP);
+        } else {
+            draw_ui_icon(fb, 74, EMP_HUD_Y + 5, 9, ICON_POP);
+        }
         snprintf(buf, sizeof(buf), "SEL:%d %s", selCnt,
                  firstU >= 0 ? UNIT_STATS[g->units[firstU].type].name : "");
-        draw_text_max(fb, 75, EMP_HUD_Y + 6, buf, 25, C32(210, 230, 250));
+        draw_text_max(fb, 86, EMP_HUD_Y + 6, buf, 23, C32(210, 230, 250));
         if (firstU >= 0) {
             snprintf(buf, sizeof(buf), "HP %d/%d", g->units[firstU].hp, g->units[firstU].maxHp);
             draw_text(fb, 75, EMP_HUD_Y + 17, buf, C32(125, 240, 145));
@@ -1086,23 +1449,32 @@ void render_vita_frame(const GameState *g, u32 *fb) {
             snprintf(buf, sizeof(buf), "MUS: %s", music_status_label());
             draw_text_max(fb, 75, EMP_HUD_Y + 17, buf, 25, C32(160, 225, 175));
         }
-        draw_btn(fb, 75, EMP_HUD_Y + 28, 154, 18,
-                 g->touchActionMode ? "MODO (^): ATACAR" : "MODO (^): INTELIG.",
-                 g->touchActionMode ? C32(120, 38, 38) : C32(38, 72, 118),
-                 C32(205, 215, 235));
+        fill_rect(fb, 75, EMP_HUD_Y + 28, 154, 18, g->touchActionMode ? C32(120, 38, 38) : C32(38, 72, 118));
+        draw_rect(fb, 75, EMP_HUD_Y + 28, 154, 18, C32(205, 215, 235));
+        draw_ui_icon(fb, 79, EMP_HUD_Y + 32, 9, g->touchActionMode ? ICON_ATK_MODE : ICON_SMART_MODE);
+        draw_text(fb, 92, EMP_HUD_Y + 33, g->touchActionMode ? "MODO (^): ATACAR" : "MODO (^): INTELIG.", C32(245, 248, 255));
         draw_text(fb, 75, EMP_HUD_Y + 52, "X:SEL []:ECON L/R:ZOOM", C32(175, 190, 210));
     }
 
     // Right Action Panel (x = 238..477, y = 205..270)
     fill_rect(fb, 238, EMP_HUD_Y + 2, 240, 64, C32(18, 26, 40));
-    draw_btn(fb, 238, EMP_HUD_Y + 2, 46, 17, "ALD?", C32(45, 58, 76), C32(130, 165, 210));
-    draw_btn(fb, 286, EMP_HUD_Y + 2, 46, 17, "CU",   C32(45, 58, 76), C32(130, 165, 210));
-    draw_btn(fb, 334, EMP_HUD_Y + 2, 46, 17, "OBRA", C32(68, 56, 36), C32(215, 175, 90));
-    draw_btn(fb, 382, EMP_HUD_Y + 2, 46, 17, "[]:EC", C32(36, 92, 60), C32(125, 245, 165));
-    draw_btn(fb, 430, EMP_HUD_Y + 2, 46, 17,
-             g->touchActionMode ? "ATAC" : "INTL",
-             g->touchActionMode ? C32(115, 42, 42) : C32(36, 72, 120),
-             C32(185, 210, 240));
+
+    fill_rect(fb, 238, EMP_HUD_Y + 2, 46, 17, C32(45, 58, 76)); draw_rect(fb, 238, EMP_HUD_Y + 2, 46, 17, C32(130, 165, 210));
+    draw_ui_icon(fb, 240, EMP_HUD_Y + 6, 8, ICON_IDLE_VIL); draw_text(fb, 250, EMP_HUD_Y + 7, "ALD?", C32(245, 248, 255));
+
+    fill_rect(fb, 286, EMP_HUD_Y + 2, 46, 17, C32(45, 58, 76)); draw_rect(fb, 286, EMP_HUD_Y + 2, 46, 17, C32(130, 165, 210));
+    draw_ui_icon(fb, 290, EMP_HUD_Y + 6, 8, ICON_TC); draw_text(fb, 302, EMP_HUD_Y + 7, "CU", C32(245, 248, 255));
+
+    fill_rect(fb, 334, EMP_HUD_Y + 2, 46, 17, C32(68, 56, 36)); draw_rect(fb, 334, EMP_HUD_Y + 2, 46, 17, C32(215, 175, 90));
+    draw_ui_icon(fb, 336, EMP_HUD_Y + 6, 8, ICON_BUILD); draw_text(fb, 346, EMP_HUD_Y + 7, "OBRA", C32(255, 236, 160));
+
+    fill_rect(fb, 382, EMP_HUD_Y + 2, 46, 17, C32(36, 92, 60)); draw_rect(fb, 382, EMP_HUD_Y + 2, 46, 17, C32(125, 245, 165));
+    draw_ui_icon(fb, 384, EMP_HUD_Y + 6, 8, ICON_ECO); draw_text(fb, 394, EMP_HUD_Y + 7, "[]:EC", C32(235, 255, 240));
+
+    fill_rect(fb, 430, EMP_HUD_Y + 2, 46, 17, g->touchActionMode ? C32(115, 42, 42) : C32(36, 72, 120));
+    draw_rect(fb, 430, EMP_HUD_Y + 2, 46, 17, C32(185, 210, 240));
+    draw_ui_icon(fb, 432, EMP_HUD_Y + 6, 8, g->touchActionMode ? ICON_ATK_MODE : ICON_SMART_MODE);
+    draw_text(fb, 442, EMP_HUD_Y + 7, g->touchActionMode ? "ATAC" : "INTL", C32(245, 248, 255));
 
     if (g->buildMenuOpen) {
         for (int slot = 0; slot < 7; slot++) {
@@ -1110,7 +1482,25 @@ void render_vita_frame(const GameState *g, u32 *fb) {
             if (b >= BLD_TYPE_COUNT) break;
             int bx = 238 + (slot & 3) * 60;
             int by = EMP_HUD_Y + 22 + (slot >> 2) * 23;
-            draw_btn(fb, bx, by, 58, 21, BLD_STATS[b].name, C32(44, 66, 98), C32(120, 165, 222));
+            uint8_t reqAge = game_building_min_age((BuildingType)b);
+            uint8_t locked = ((uint8_t)f->age < reqAge);
+            char cBuf[16];
+            if (locked) {
+                snprintf(cBuf, sizeof(cBuf), "%s %dM",
+                         reqAge == AGE_FEUDAL ? "[F]" : "[C]", BLD_STATS[b].costWood);
+            } else if (BLD_STATS[b].costStone > 0 && BLD_STATS[b].costWood > 0) {
+                snprintf(cBuf, sizeof(cBuf), "%dM%dP", BLD_STATS[b].costWood, BLD_STATS[b].costStone);
+            } else if (BLD_STATS[b].costStone > 0) {
+                snprintf(cBuf, sizeof(cBuf), "%dP", BLD_STATS[b].costStone);
+            } else {
+                snprintf(cBuf, sizeof(cBuf), "%dM", BLD_STATS[b].costWood);
+            }
+            draw_icon_btn_2line(fb, bx, by, 58, 21, (TexSlot)(TEX_BLD_TC + b), ICON_BUILD,
+                                BLD_STATS[b].name, cBuf,
+                                locked ? C32(28, 32, 42) : C32(44, 66, 98),
+                                locked ? C32(138, 86, 72) : C32(120, 165, 222),
+                                locked ? C32(170, 165, 160) : C32(245, 248, 255),
+                                locked ? C32(248, 128, 112) : C32(255, 220, 115));
         }
         draw_btn(fb, 238 + 3 * 60, EMP_HUD_Y + 22 + 23, 58, 21,
                  g->buildPage == 2 ? "< VOLV" : "MAS >", C32(58, 78, 114), C32(150, 195, 245));
@@ -1118,41 +1508,77 @@ void render_vita_frame(const GameState *g, u32 *fb) {
         const Building *sb = &g->buildings[g->selectedBuilding];
         int by0 = EMP_HUD_Y + 22;
         if (sb->type == BLD_TC) {
-            draw_btn(fb, 238, by0, 118, 20, "ALDEANO (50C)", C32(36, 86, 56), C32(95, 215, 135));
-            draw_btn(fb, 358, by0, 118, 20, "AVANZAR EDAD", C32(84, 62, 36), C32(225, 175, 85));
-            draw_btn(fb, 238, by0 + 22, 118, 20,
-                     sb->garrisonCount > 0 ? "SALIR CU" : "CAMPANA",
-                     sb->garrisonCount > 0 ? C32(38, 92, 118) : C32(112, 76, 32), C32(235, 195, 90));
-            draw_btn(fb, 358, by0 + 22, 118, 20, "EMERG.", C32(128, 38, 38), C32(248, 115, 115));
+            draw_unit_prod_btn(fb, f, 238, by0, 118, 20, "ALDEANO", UNIT_VILLAGER, C32(36, 86, 56), C32(95, 215, 135));
+            if (f->age >= AGE_IMPERIAL) {
+                draw_icon_btn_2line(fb, 358, by0, 118, 20, TEX_BLD_TC, ICON_AGE,
+                                    "EDAD MAX", "IMPERIAL", C32(44, 56, 44), C32(135, 225, 145),
+                                    C32(220, 250, 220), C32(150, 235, 160));
+            } else {
+                int fN = 0, gN = 0, hB = 0, nB = 0;
+                uint8_t okAge = game_can_advance_age(g, g->localFaction, &fN, &gN, &hB, &nB);
+                char ageTop[20], ageCost[24];
+                snprintf(ageTop, sizeof(ageTop), "EDAD %d/%d", hB, nB);
+                if (gN > 0) snprintf(ageCost, sizeof(ageCost), "%dC %dO", fN, gN);
+                else snprintf(ageCost, sizeof(ageCost), "%dC", fN);
+                draw_icon_btn_2line(fb, 358, by0, 118, 20, TEX_BLD_CASTLE, ICON_AGE,
+                                    ageTop, ageCost,
+                                    okAge ? C32(84, 62, 36) : C32(38, 34, 34),
+                                    okAge ? C32(225, 175, 85) : C32(155, 86, 72),
+                                    C32(255, 236, 155),
+                                    okAge ? C32(255, 220, 115) : C32(250, 130, 115));
+            }
+            draw_icon_btn_2line(fb, 238, by0 + 22, 118, 20, TEX_BLD_TOWER, ICON_BELL,
+                                sb->garrisonCount > 0 ? "SALIR CU" : "CAMPANA",
+                                sb->garrisonCount > 0 ? "LIBERAR" : "GUARECER",
+                                sb->garrisonCount > 0 ? C32(38, 92, 118) : C32(112, 76, 32), C32(235, 195, 90),
+                                C32(245, 248, 255), C32(225, 210, 145));
+            draw_icon_btn_2line(fb, 358, by0 + 22, 118, 20, TEX_BLD_CASTLE, ICON_EMERGENCY,
+                                "EMERG.", "DEFENSA", C32(128, 38, 38), C32(248, 115, 115),
+                                C32(255, 235, 235), C32(255, 175, 175));
         } else {
             if (sb->type == BLD_BARRACKS) {
-                draw_btn(fb, 238, by0, 118, 21, "MILICIA", C32(88, 44, 44), C32(215, 105, 105));
-                draw_btn(fb, 358, by0, 118, 21, "LANCERO", C32(88, 56, 44), C32(215, 135, 105));
+                draw_unit_prod_btn(fb, f, 238, by0, 118, 21, "MILICIA", UNIT_MILITIA, C32(88, 44, 44), C32(215, 105, 105));
+                draw_unit_prod_btn(fb, f, 358, by0, 118, 21, "LANCERO", UNIT_SPEARMAN, C32(88, 56, 44), C32(215, 135, 105));
             } else if (sb->type == BLD_RANGE) {
-                draw_btn(fb, 238, by0, 118, 21, "ARQUERO", C32(42, 78, 42), C32(105, 205, 105));
-                draw_btn(fb, 358, by0, 118, 21, "GUERRILLERO", C32(42, 78, 62), C32(105, 205, 165));
+                draw_unit_prod_btn(fb, f, 238, by0, 118, 21, "ARQUERO", UNIT_ARCHER, C32(42, 78, 42), C32(105, 205, 105));
+                draw_unit_prod_btn(fb, f, 358, by0, 118, 21, "GUERRILLERO", UNIT_SKIRMISHER, C32(42, 78, 62), C32(105, 205, 165));
             } else if (sb->type == BLD_STABLE) {
-                draw_btn(fb, 238, by0, 118, 21, "EXPLORADOR", C32(46, 78, 62), C32(125, 220, 155));
-                draw_btn(fb, 358, by0, 118, 21, "CABALLERO", C32(42, 58, 96), C32(115, 160, 235));
+                draw_unit_prod_btn(fb, f, 238, by0, 118, 21, "EXPLORADOR", UNIT_SCOUT, C32(46, 78, 62), C32(125, 220, 155));
+                draw_unit_prod_btn(fb, f, 358, by0, 118, 21, "CABALLERO", UNIT_KNIGHT, C32(42, 58, 96), C32(115, 160, 235));
             } else if (sb->type == BLD_SIEGE) {
-                draw_btn(fb, 238, by0, 118, 21, "ARIETE", C32(84, 62, 38), C32(210, 155, 88));
-                draw_btn(fb, 358, by0, 118, 21, "MANGONEL", C32(94, 66, 38), C32(230, 165, 88));
+                draw_unit_prod_btn(fb, f, 238, by0, 118, 21, "ARIETE", UNIT_RAM, C32(84, 62, 38), C32(210, 155, 88));
+                draw_unit_prod_btn(fb, f, 358, by0, 118, 21, "MANGONEL", UNIT_MANGONEL, C32(94, 66, 38), C32(230, 165, 88));
             } else if (sb->type == BLD_DOCK) {
-                draw_btn(fb, 238, by0, 118, 21, "PESQUERO", C32(34, 74, 108), C32(95, 185, 240));
-                draw_btn(fb, 358, by0, 118, 21, "GALERA", C32(34, 62, 118), C32(95, 155, 248));
+                draw_unit_prod_btn(fb, f, 238, by0, 118, 21, "PESQUERO", UNIT_FISHING, C32(34, 74, 108), C32(95, 185, 240));
+                draw_unit_prod_btn(fb, f, 358, by0, 118, 21, "GALERA", UNIT_GALLEY, C32(34, 62, 118), C32(95, 155, 248));
             } else if (sb->type == BLD_CASTLE) {
-                draw_btn(fb, 238, by0, 118, 21, CIV_DEFS[f->civ].uniqueName, C32(96, 54, 104), C32(225, 140, 242));
+                draw_unit_prod_btn(fb, f, 238, by0, 118, 21, CIV_DEFS[f->civ].uniqueName, UNIT_UNIQUE, C32(96, 54, 104), C32(225, 140, 242));
             } else if (sb->type == BLD_BLACKSMITH) {
-                draw_btn(fb, 238, by0, 118, 21, "+1 ATAQUE", C32(88, 48, 44), C32(225, 120, 100));
-                draw_btn(fb, 358, by0, 118, 21, "+1 ARMADURA", C32(48, 62, 88), C32(135, 175, 230));
+                uint8_t atkMax = (f->atkUpgrade >= 3);
+                uint8_t armMax = (f->armUpgrade >= 3);
+                uint8_t atkLock = (!atkMax && f->atkUpgrade >= (int)f->age);
+                uint8_t armLock = (!armMax && f->armUpgrade >= (int)f->age);
+                draw_icon_btn_2line(fb, 238, by0, 118, 21, TEX_BLD_BLACKSMITH, ICON_ATK,
+                                    atkMax ? "ATQ MAX" : "+1 ATAQUE",
+                                    atkMax ? "NIVEL 3/3" : (atkLock ? "REQ. EDAD" : "150C 100O"),
+                                    atkLock ? C32(34, 34, 42) : C32(88, 48, 44),
+                                    atkLock ? C32(140, 86, 74) : C32(225, 120, 100),
+                                    C32(255, 236, 220), atkLock ? C32(250, 130, 115) : C32(255, 220, 115));
+                draw_icon_btn_2line(fb, 358, by0, 118, 21, TEX_BLD_BLACKSMITH, ICON_ARM,
+                                    armMax ? "ARM MAX" : "+1 ARMADURA",
+                                    armMax ? "NIVEL 3/3" : (armLock ? "REQ. EDAD" : "150C 100O"),
+                                    armLock ? C32(34, 34, 42) : C32(48, 62, 88),
+                                    armLock ? C32(140, 86, 74) : C32(135, 175, 230),
+                                    C32(225, 236, 255), armLock ? C32(250, 130, 115) : C32(255, 220, 115));
             }
             draw_text(fb, 242, EMP_HUD_Y + 49, "TOCA BOTON PARA PRODUCIR", C32(165, 185, 210));
         }
     } else {
-        snprintf(buf, sizeof(buf), "ZOOM:%s  POST:%s",
+        draw_ui_icon(fb, 242, EMP_HUD_Y + 24, 8, ICON_ZOOM);
+        snprintf(buf, sizeof(buf), "%s  POST:%s",
                  g->zoomLevel == 0 ? "70%" : (g->zoomLevel == 2 ? "150%" : "100%"),
                  g->milStance == STANCE_CHILL ? "CHIL" : "AGRES");
-        draw_text(fb, 242, EMP_HUD_Y + 25, buf, C32(145, 240, 175));
+        draw_text(fb, 253, EMP_HUD_Y + 25, buf, C32(145, 240, 175));
         draw_text(fb, 242, EMP_HUD_Y + 38, "STICKS: CAM/CUR  L/R: ZOOM", C32(135, 220, 255));
         draw_text(fb, 242, EMP_HUD_Y + 51, "[]: ECON/MIL  START: PAUSA", C32(230, 195, 95));
     }

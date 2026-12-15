@@ -4,10 +4,16 @@
 #include <stdint.h>
 
 typedef enum {
-    SFX_ATTACK   = 0, // A.mp3 cuando te atacan
-    SFX_ORDER    = 1, // Y.mp3 al ordenar a aldeano o militar
-    SFX_COMPLETE = 2, // l.mp3 cuando termina un edificio
-    SFX_ENTITY   = 3  // e.mp3 cuando esta lista cualquier entidad / unidad
+    SFX_ATTACK       = 0, // sfx/a.mp3 o a.wav cuando te atacan
+    SFX_ORDER        = 1, // sfx/y.mp3 o y.wav al ordenar a aldeano o militar
+    SFX_COMPLETE     = 2, // sfx/l.mp3 o l.wav cuando termina un edificio
+    SFX_ENTITY       = 3, // sfx/e.mp3 o e.wav cuando esta lista cualquier entidad / unidad
+    SFX_SHEEP        = 4, // sfx/oveja.wav
+    SFX_COW          = 5, // sfx/vaca.wav
+    SFX_DEER         = 6, // sfx/ciervo.wav
+    SFX_AMBIENT_WIND = 7, // sfx/wind.wav en bucle durante partida
+    SFX_AMBIENT_FR3  = 8, // sfx/fr3.wav aleatorio (nunca junto a fr7)
+    SFX_AMBIENT_FR7  = 9  // sfx/fr7.wav aleatorio (nunca junto a fr3)
 } SfxId;
 
 typedef enum {
